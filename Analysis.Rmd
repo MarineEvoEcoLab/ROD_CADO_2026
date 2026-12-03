@@ -1773,35 +1773,50 @@ wait
 
 W must equal `meadow.win` in the Settings chunk. Outputs carry a `.5kb` tag so the 10 kb files
 are not overwritten. Uses the `*-treat.het` per-site files from the Heterozygosity section.
+Runs on every knit but skips any output that already exists (first run ~10-20 min; after
+that, seconds). Delete the `.5kb` files to force a rebuild.
 
-```{bash, eval=FALSE}
+```{bash}
 source activate ROD_CADO
+set -e
 W=5000; TAG=$((W / 1000))kb
-VCF=../../raw.vcf/filtered/SNP.TRSdp10g1.FIL.vcf.gz
+ROOT=$PWD
+VCF=$ROOT/analysis/raw.vcf/filtered/SNP.TRSdp10g1.FIL.vcf.gz
+ND=$ROOT/analysis/diversity_statistics/nd
+HET=$ROOT/analysis/diversity_statistics/het
+FST=$ROOT/analysis/FST/pairwise
+mkdir -p $FST
 
-cd ./analysis/FST/pairwise
+cd $FST
 for t in str-con con-rod str-rod; do
-  vcftools --gzvcf $VCF \
-    --weir-fst-pop ../../diversity_statistics/nd/con-con.txt \
-    --weir-fst-pop ../../diversity_statistics/nd/$t.txt \
-    --fst-window-size $W --fst-window-step $W \
-    --out con-con_vs_$t.$TAG &
+  [ -s con-con_vs_$t.$TAG.windowed.weir.fst ] && continue
+  vcftools --gzvcf $VCF --weir-fst-pop $ND/con-con.txt --weir-fst-pop $ND/$t.txt \
+    --fst-window-size $W --fst-window-step $W --out con-con_vs_$t.$TAG 2> /dev/null &
 done
 
-cd ../../diversity_statistics/nd
+cd $ND
 for t in con-con str-con con-rod str-rod; do
-  bcftools view --threads 5 ../../raw.vcf/filtered/SNP.TRSdp10g1.FIL.vcf.gz -S $t.txt | \
-    vcftools --vcf - --window-pi $W --out $t.$TAG &
+  [ -s $t.$TAG.windowed.pi ] && continue
+  bcftools view --threads 5 $VCF -S $t.txt | \
+    vcftools --vcf - --window-pi $W --out $t.$TAG 2> /dev/null &
 done
 wait
 
-cd ../het
-bedtools makewindows -g ../../../other_files/genome.file -w $W | mawk '!/NC_007175.2/' > $TAG.bed
+cd $HET
+[ -s $TAG.bed ] || bedtools makewindows -g $ROOT/other_files/genome.file -w $W | mawk '!/NC_007175.2/' > $TAG.bed
 for T in CONCON CONROD STRCON STRROD; do
+  [ -s $T.het.$TAG.bed ] && continue
   bedtools intersect -b $T-treat.het -a $TAG.bed -wa -wb | \
     bedtools merge -d -1 -c 7,8 -o mean > $T.het.$TAG.bed &
 done
 wait
+
+# fail loudly here rather than in fread() later
+for f in $FST/con-con_vs_{str-con,con-rod,str-rod}.$TAG.windowed.weir.fst \
+         $ND/{con-con,str-con,con-rod,str-rod}.$TAG.windowed.pi \
+         $HET/{CONCON,CONROD,STRCON,STRROD}.het.$TAG.bed; do
+  [ -s $f ] || { echo "missing or empty: $f" >&2; exit 1; }
+done
 ```
 
 ## Settings
