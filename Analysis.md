@@ -1034,19 +1034,6 @@ if (file.exists(svd_file)) {
   obj.svd <- snp_autoSVD(G, as.integer(factor(CHR)), POS, ncores = NCORES, min.mac = 8, size = 10)
   saveRDS(obj.svd, svd_file)
 }
-```
-
-    ## Discarding 0 variant with MAC < 8 or MAF < 0.02.
-    ## 
-    ## Phase of clumping (on MAF) at r^2 > 0.2.. keep 823655 variants.
-    ## 
-    ## Iteration 1:
-    ## Computing SVD..
-    ## 0 outlier variant detected..
-    ## 
-    ## Converged!
-
-``` r
 stopifnot(length(attr(obj.svd, "subset")) > 0)
 ```
 
@@ -2274,9 +2261,12 @@ Differences from the tutorial, and why:
   allele frequencies, and π is nearly flat across treatments here.
   `meadow.color = "PI"` gives the original π-ratio plot; `"FIS"` plots
   ΔF<sub>IS</sub> (treatment − control) instead of a ratio.
-- **10 kb non-overlapping windows**, matching the π, H<sub>o</sub> and
-  Tajima’s *D* windows already computed above (tutorial: 15 kb windows,
-  5 kb step), so every statistic shares one grid.
+- **5 kb non-overlapping windows** (`meadow.win`; tutorial: 15 kb
+  windows, 5 kb step). F<sub>ST</sub>, π and H<sub>o</sub> are
+  recomputed on this grid in the chunk below, so the three statistics
+  share one grid. The genome-wide 10 kb π / H<sub>o</sub> / Tajima’s *D*
+  windows used elsewhere are untouched. Set `meadow.win <- 10000` (and
+  `W=10000` in the bash chunk) to get the 10 kb version back.
 - **F<sub>ST</sub> from VCFtools**, not pixy. pixy needs an all-sites
   VCF; F<sub>ST</sub> is computed from variant sites either way, and
   this keeps it on the same filtered VCF as everything else.
@@ -2296,6 +2286,7 @@ mkdir -p ./analysis/FST/pairwise
 cd ./analysis/FST/pairwise
 
 # population files written in the Nucleotide diversity section
+# 10 kb version (files without a size tag); kept so meadow.win <- 10000 still works
 for t in str-con con-rod str-rod; do
   vcftools --gzvcf ../../raw.vcf/filtered/SNP.TRSdp10g1.FIL.vcf.gz \
     --weir-fst-pop ../../diversity_statistics/nd/con-con.txt \
@@ -2304,6 +2295,57 @@ for t in str-con con-rod str-rod; do
     --out con-con_vs_$t &
 done
 wait
+```
+
+### Meadow grid at 5 kb: F<sub>ST</sub>, π and H<sub>o</sub>
+
+W must equal `meadow.win` in the Settings chunk. Outputs carry a `.5kb`
+tag so the 10 kb files are not overwritten. Uses the `*-treat.het`
+per-site files from the Heterozygosity section. Runs on every knit but
+skips any output that already exists (first run ~10-20 min; after that,
+seconds). Delete the `.5kb` files to force a rebuild.
+
+``` bash
+source activate ROD_CADO
+set -e
+W=5000; TAG=$((W / 1000))kb
+ROOT=$PWD
+VCF=$ROOT/analysis/raw.vcf/filtered/SNP.TRSdp10g1.FIL.vcf.gz
+ND=$ROOT/analysis/diversity_statistics/nd
+HET=$ROOT/analysis/diversity_statistics/het
+FST=$ROOT/analysis/FST/pairwise
+mkdir -p $FST
+
+cd $FST
+for t in str-con con-rod str-rod; do
+  [ -s con-con_vs_$t.$TAG.windowed.weir.fst ] && continue
+  vcftools --gzvcf $VCF --weir-fst-pop $ND/con-con.txt --weir-fst-pop $ND/$t.txt \
+    --fst-window-size $W --fst-window-step $W --out con-con_vs_$t.$TAG 2> con-con_vs_$t.$TAG.err &
+done
+
+cd $ND
+for t in con-con str-con con-rod str-rod; do
+  [ -s $t.$TAG.windowed.pi ] && continue
+  bcftools view --threads 5 $VCF -S $t.txt | \
+    vcftools --vcf - --window-pi $W --out $t.$TAG 2> $t.$TAG.err &
+done
+wait
+
+cd $HET
+[ -s $TAG.bed ] || bedtools makewindows -g $ROOT/other_files/genome.file -w $W | mawk '!/NC_007175.2/' > $TAG.bed
+for T in CONCON CONROD STRCON STRROD; do
+  [ -s $T.het.$TAG.bed ] && continue
+  bedtools intersect -b $T-treat.het -a $TAG.bed -wa -wb | \
+    bedtools merge -d -1 -c 7,8 -o mean > $T.het.$TAG.bed &
+done
+wait
+
+# fail loudly here rather than in fread() later
+for f in $FST/con-con_vs_{str-con,con-rod,str-rod}.$TAG.windowed.weir.fst \
+         $ND/{con-con,str-con,con-rod,str-rod}.$TAG.windowed.pi \
+         $HET/{CONCON,CONROD,STRCON,STRROD}.het.$TAG.bed; do
+  [ -s $f ] || { echo "missing or empty: $f" >&2; tail -5 ${f%%.windowed*}.err 2>/dev/null >&2; exit 1; }
+done
 ```
 
 ## Settings
@@ -2317,7 +2359,8 @@ meadow.ref        <- "CONCON"  # denominator of every comparison
 meadow.q          <- 0.01      # tail used for both the FST and the ratio cut-offs
 meadow.min.snps   <- 10        # drop windows with fewer variant sites before any cut-off
 meadow.mark.tests <- TRUE      # ring windows that contain an LFMM2 / OutFLANK outlier
-meadow.win        <- 10000     # must match the bash chunk and the diversity windows
+meadow.win        <- 5000      # bp; must match W in the 5 kb bash chunk (10000 = original grid)
+meadow.tag        <- if (meadow.win == 10000) "" else paste0(".", meadow.win / 1000, "kb")
 ```
 
 ## Build the window table
@@ -2326,14 +2369,15 @@ meadow.win        <- 10000     # must match the bash chunk and the diversity win
 trt.file <- function(x) sub("^(...)(...)$", "\\1-\\2", tolower(x))   # STRROD -> str-rod
 comps    <- setdiff(treat.lv, meadow.ref)
 
-# Per-treatment diversity on the shared 10 kb grid, keyed on the 1-based window start
-# (VCFtools convention). The *.het.10kb.bed files are headerless bedtools output with
+# Per-treatment diversity on the shared meadow.win grid, keyed on the 1-based window start
+# (VCFtools convention). The *.het.<size>.bed files are headerless bedtools output with
 # 0-based starts: CHROM, start, end, expected het, observed het.
 div <- rbindlist(lapply(treat.lv, function(tr) {
-  h <- fread(paste0("analysis/diversity_statistics/het/", tr, ".het.10kb.bed"), header = FALSE,
+  h <- fread(paste0("analysis/diversity_statistics/het/", tr, ".het.",
+                    if (meadow.tag == "") "10kb" else sub("^\\.", "", meadow.tag), ".bed"), header = FALSE,
              col.names = c("CHROM", "BIN_START", "BIN_END", "EXP_HET", "OBS_HET"))
   h[, BIN_START := BIN_START + 1L]
-  p <- fread(paste0("analysis/diversity_statistics/nd/", trt.file(tr), ".windowed.pi"))
+  p <- fread(paste0("analysis/diversity_statistics/nd/", trt.file(tr), meadow.tag, ".windowed.pi"))
   d <- merge(h[, .(CHROM, BIN_START, EXP_HET, OBS_HET)], p[, .(CHROM, BIN_START, PI)],
              by = c("CHROM", "BIN_START"), all = TRUE)
   d[, `:=`(TREAT = tr, FIS = ifelse(EXP_HET > 0, 1 - OBS_HET / EXP_HET, NA_real_))]
@@ -2343,8 +2387,8 @@ stat.col <- c(HO = "OBS_HET", PI = "PI", FIS = "FIS")[[meadow.color]]
 ref <- div[TREAT == meadow.ref, .(CHROM, BIN_START, ref.val = get(stat.col))]
 
 meadow <- rbindlist(lapply(comps, function(tr) {
-  f <- fread(sprintf("analysis/FST/pairwise/%s_vs_%s.windowed.weir.fst",
-                     trt.file(meadow.ref), trt.file(tr)))
+  f <- fread(sprintf("analysis/FST/pairwise/%s_vs_%s%s.windowed.weir.fst",
+                     trt.file(meadow.ref), trt.file(tr), meadow.tag))
   d <- merge(f[, .(CHROM, BIN_START, N_VARIANTS, FST = WEIGHTED_FST)],
              div[TREAT == tr, .(CHROM, BIN_START, trt.val = get(stat.col))],
              by = c("CHROM", "BIN_START"))
@@ -2395,9 +2439,9 @@ meadow.summary
 
     ##                COMP windows candidates cand.low cand.high test.windows
     ##              <fctr>   <int>      <int>    <int>     <int>        <int>
-    ## 1: STRCON vs CONCON    8014         15       10         5           42
-    ## 2: CONROD vs CONCON    8335         57       14        43           22
-    ## 3: STRROD vs CONCON   14158         47       38         9           63
+    ## 1: STRCON vs CONCON   14991         37       28         9           36
+    ## 2: CONROD vs CONCON   15980        101       29        72           29
+    ## 3: STRROD vs CONCON   25522         84       67        17           77
     ##    cand.and.test
     ##            <int>
     ## 1:             0
@@ -2416,9 +2460,9 @@ fwrite(meadow[CAND == TRUE, .(COMP, CHROM, BIN_START, BIN_END = BIN_START + mead
 lim <- quantile(abs(meadow$RATIO[!meadow$INF]), 0.995, na.rm = TRUE)
 meadow[, RATIO.plot := pmax(pmin(RATIO, lim), -lim)]   # infinite ratios plot at the ends
 
-leg.title <- c(HO  = "log<sub>2</sub> H<sub>o</sub> ratio<br>(treatment / control)",
-               PI  = "log<sub>2</sub> &pi; ratio<br>(treatment / control)",
-               FIS = "&Delta;F<sub>IS</sub><br>(treatment - control)")[[meadow.color]]
+leg.title <- c(HO  = "log<sub>2</sub> H<sub>o</sub> ratio (treatment / control)",
+               PI  = "log<sub>2</sub> &pi; ratio (treatment / control)",
+               FIS = "&Delta;F<sub>IS</sub> (treatment - control)")[[meadow.color]]
 
 meadow.plot <- ggplot(meadow, aes(MID, FST, colour = RATIO.plot)) +
   geom_point(data = meadow[CAND == FALSE], size = 0.35, alpha = 0.35) +
@@ -2431,12 +2475,21 @@ meadow.plot <- ggplot(meadow, aes(MID, FST, colour = RATIO.plot)) +
                          midpoint = 0, limits = c(-lim, lim), name = leg.title) +
   facet_grid(COMP ~ CHR, scales = "free_x", space = "free_x", switch = "x") +
   scale_x_continuous(breaks = NULL, expand = c(0.01, 0)) +
-  labs(x = "Chromosome", y = "Weighted F<sub>ST</sub> (10 kb)") +
-  theme(panel.spacing.x = unit(0.5, "mm"), panel.spacing.y = unit(3, "mm"),
+  # ggplot2 >= 4: title.vjust inside the guide builds an element_text that can't merge with
+  # the element_markdown legend title, so the guide's own theme only carries sizes (units).
+  # Set via the guide, legend.key.width is the bar length itself (theme-wide it's x5).
+  guides(colour = guide_colourbar(theme = theme(legend.key.width  = unit(7, "cm"),
+                                                legend.key.height = unit(3, "mm"),
+                                                legend.title.position = "left"))) +
+  labs(x = "Chromosome",
+       y = sprintf("Weighted F<sub>ST</sub> (%g kb)", meadow.win / 1000)) +
+  theme(legend.position = "bottom", legend.direction = "horizontal",
+        legend.margin = margin(0, 0, 0, 0), legend.box.spacing = unit(2, "mm"),
+        panel.spacing.x = unit(0.5, "mm"), panel.spacing.y = unit(3, "mm"),
         strip.placement = "outside", strip.background = element_blank(),
         strip.text.y = element_text(angle = 0, hjust = 0),
         axis.title.y = ggtext::element_markdown(),
-        legend.title = ggtext::element_markdown(size = 9),
+        legend.title = ggtext::element_markdown(size = 9, vjust = 0.8),
         panel.background = element_rect(fill = NA, colour = "grey85", linewidth = 0.3))
 
 open.png("figures/Figure3.png", width = 10, height = 6, res = 300)
@@ -2483,6 +2536,8 @@ dp.gap     <- 50000    # bp; candidate windows closer than this join the same re
 dp.pad     <- 100000   # bp of flank drawn either side of a region
 dp.min.sites <- 5      # sites with a DP call needed for a window to count toward a sample's median
 dp.dir     <- "analysis/diversity_statistics/depth"
+dp.bin     <- 10000    # depth window (W in the bash chunk above); independent of meadow.win
+to.dp.bin  <- function(x) (x - 1L) %/% dp.bin * dp.bin + 1L   # meadow window start -> depth bin
 
 samples <- fread(file.path(dp.dir, "samples.txt"), header = FALSE, col.names = "SAMPLE")
 samples[, IDX := .I]
@@ -2506,7 +2561,7 @@ dp.wide <- merge(dp.wide, dp[, .(ALL = mean(nDP)), by = .(CHROM, BIN_START)],
                  by = c("CHROM", "BIN_START"))
 
 # genome-wide references, restricted to the windows the meadow plot uses
-used    <- unique(meadow[, .(CHROM, BIN_START)])
+used    <- unique(meadow[, .(CHROM, BIN_START = to.dp.bin(BIN_START))])
 ref.win <- dp.wide[used, on = .(CHROM, BIN_START), nomatch = 0]
 dp.cut  <- sapply(comps, function(tr)
   unname(quantile(abs(log2(ref.win[[tr]] / ref.win[[meadow.ref]])), 0.99, na.rm = TRUE)))
@@ -2515,7 +2570,7 @@ ref.cut <- quantile(ref.win[[meadow.ref]], 0.99, na.rm = TRUE)   # control depth
 cand <- meadow[CAND == TRUE, .(COMP = as.character(COMP), CHROM, BIN_START, FST, RATIO)]
 cand[, TRT := sub(" vs .*", "", COMP)]
 cand[, c("dp.ref", "dp.trt", "dp.all", "p.depth") := {
-  x <- dp[CHROM == .BY$CHROM & BIN_START == .BY$BIN_START]
+  x <- dp[CHROM == .BY$CHROM & BIN_START == to.dp.bin(.BY$BIN_START)]
   a <- x[TREAT == TRT & !is.na(nDP), nDP]; b <- x[TREAT == meadow.ref & !is.na(nDP), nDP]
   list(mean(b), mean(a), mean(x$nDP, na.rm = TRUE),
        if (length(a) > 2 && length(b) > 2) wilcox.test(a, b, exact = FALSE)$p.value else NA_real_)
@@ -2542,35 +2597,37 @@ regions[, REGION := NULL]
 regions
 ```
 
-    ##                COMP       CHROM windows    start      end   max.FST    log2.Ho
-    ##              <char>      <char>   <int>    <int>    <num>     <num>      <num>
-    ## 1: CONROD vs CONCON NC_035784.1       6 86640001 86740000 0.1169540  1.0574823
-    ## 2: CONROD vs CONCON NC_035786.1       4   550001   620000 0.0596447  1.0623014
-    ## 3: CONROD vs CONCON NC_035786.1       6  1280001  1360000 0.0590837  1.1246034
-    ## 4: CONROD vs CONCON NC_035786.1       9  1550001  1680000 0.0686659  1.3406984
-    ## 5: CONROD vs CONCON NC_035786.1      14 14440001 14600000 0.0652423  1.3101255
-    ## 6: CONROD vs CONCON NC_035787.1       4 60710001 60760000 0.1011000 -0.5097641
-    ## 7: CONROD vs CONCON NC_035787.1       9 62730001 62840000 0.1206320 -0.6054184
-    ## 8: STRROD vs CONCON NC_035787.1       9 60690001 60780000 0.1820160 -0.9265957
-    ## 9: STRROD vs CONCON NC_035787.1      15 62680001 62840000 0.2011450 -1.4339572
-    ##      dp.ref    dp.trt    dp.all       log2.dp cnv.trt high.ref   CHR
-    ##       <num>     <num>     <num>         <num>   <int>    <int> <num>
-    ## 1: 1.025450 1.0284977 1.0259896  0.0042718050       0        0     5
-    ## 2: 1.032423 1.0113259 1.0175302 -0.0297254184       0        0     7
-    ## 3: 1.057583 1.0587440 1.0529963  0.0016915134       0        0     7
-    ## 4: 1.033705 1.0045011 1.0228650 -0.0414096760       0        0     7
-    ## 5: 1.031376 1.0021026 1.0139038 -0.0413920883       0        0     7
-    ## 6: 1.010561 0.9837509 0.9991661 -0.0389514418       0        0     8
-    ## 7: 1.021247 1.0216490 1.0240100  0.0006319059       0        0     8
-    ## 8: 1.009673 0.9990923 1.0006231 -0.0151515530       0        0     8
-    ## 9: 1.023287 1.0335009 1.0258325  0.0141954045       0        0     8
+    ##                 COMP       CHROM windows    start      end   max.FST    log2.Ho
+    ##               <char>      <char>   <int>    <int>    <num>     <num>      <num>
+    ##  1: CONROD vs CONCON NC_035784.1       8 86645001 86740000 0.1330030  1.1778979
+    ##  2: CONROD vs CONCON NC_035786.1       8   550001   655000 0.0642444  1.1017023
+    ##  3: CONROD vs CONCON NC_035786.1      12  1285001  1400000 0.0591134  1.1563782
+    ##  4: CONROD vs CONCON NC_035786.1      13  1555001  1680000 0.0703984  1.3583402
+    ##  5: CONROD vs CONCON NC_035786.1      23 14445001 14595000 0.0670036  1.3354823
+    ##  6: CONROD vs CONCON NC_035787.1       9 60695001 60760000 0.1106980 -0.5429055
+    ##  7: CONROD vs CONCON NC_035787.1      16 62725001 62835000 0.1214220 -0.6346856
+    ##  8: STRCON vs CONCON NC_035786.1       3 56055001 56070000 0.0596331 -0.9975752
+    ##  9: STRROD vs CONCON NC_035787.1      13 60695001 60780000 0.2016880 -0.9723175
+    ## 10: STRROD vs CONCON NC_035787.1      27 62680001 62840000 0.2194250 -1.4843421
+    ##        dp.ref    dp.trt   dp.all      log2.dp cnv.trt high.ref   CHR
+    ##         <num>     <num>    <num>        <num>   <int>    <int> <num>
+    ##  1: 1.0128321 1.0153118 1.013020  0.003248620       0        0     5
+    ##  2: 1.0333902 1.0057676 1.016596 -0.039084976       0        0     7
+    ##  3: 1.0519418 1.0488960 1.046303 -0.004230628       0        0     7
+    ##  4: 1.0330194 0.9991137 1.019636 -0.048417886       0        0     7
+    ##  5: 1.0290903 1.0028616 1.013061 -0.037110135       0        0     7
+    ##  6: 1.0132603 0.9899125 1.001323 -0.033898589       0        0     8
+    ##  7: 1.0221145 1.0245831 1.026711  0.003506775       0        0     8
+    ##  8: 0.9776292 1.0096604 0.995896  0.046609377       0        0     7
+    ##  9: 1.0108597 0.9962762 1.000653 -0.020899636       0        0     8
+    ## 10: 1.0217009 1.0318804 1.024295  0.014198261       0        0     8
 
 ``` r
 cat(sprintf("Genome-wide 99%% |log2 depth ratio|: %s;  99%% control depth: %.2fx\n",
             paste(names(dp.cut), round(dp.cut, 2), sep = " ", collapse = ", "), ref.cut))
 ```
 
-    ## Genome-wide 99% |log2 depth ratio|: STRCON 0.21, CONROD 0.19, STRROD 0.23;  99% control depth: 1.12x
+    ## Genome-wide 99% |log2 depth ratio|: STRCON 0.19, CONROD 0.18, STRROD 0.21;  99% control depth: 1.11x
 
 ``` r
 fwrite(cand,    "analysis/FST/pairwise/meadow_candidate_depth.csv")
@@ -2594,7 +2651,7 @@ if (nrow(regions)) {
       , LAB := reg$LAB[i]]))
   trk[, TREAT := factor(TREAT, levels = treat.lv)]
 
-  depth.plot <- ggplot(trk, aes((BIN_START + meadow.win / 2) / 1e6, nDP, colour = TREAT)) +
+  depth.plot <- ggplot(trk, aes((BIN_START + dp.bin / 2) / 1e6, nDP, colour = TREAT)) +
     geom_rect(data = reg, aes(xmin = start / 1e6, xmax = end / 1e6, ymin = -Inf, ymax = Inf),
               inherit.aes = FALSE, fill = "grey90") +
     geom_hline(yintercept = 1, colour = "grey60", linewidth = 0.3) +
@@ -2843,6 +2900,56 @@ Reading it:
 - **Carrier test.** The CONROD-versus-others comparison is post hoc (the
   region was chosen because CONROD stood out), so report it as
   descriptive.
+
+## Supplement: PCA of outlier loci
+
+Four panels, one per outlier set: (A) LFMM2 (all three models), (B)
+OutFLANK, (C) union, (D) LFMM2 ∩ OutFLANK. Reuses the dudi.pca and
+PERMANOVA objects from the *Validate … with PCA and PERMANOVA* sections
+above; nothing is recomputed.
+
+Axis % here is PC eigenvalue / total inertia (`$eig`). The single-set
+plots above divide by PC1 + PC2 only, which overstates both axes. These
+loci were selected for treatment association, so separation is expected:
+the legend should call the PERMANOVA descriptive.
+
+``` r
+pca.sets <- list(
+  "A  LFMM2"            = list(pca = out_lfmm_all_pca, perm = permanova_result_lfmm_all),
+  "B  OutFLANK"         = list(pca = out_outflank_pca, perm = permanova_result_outflank),
+  "C  LFMM2 ∪ OutFLANK" = list(pca = out_combined_pca, perm = permanova_result_combined),
+  "D  LFMM2 ∩ OutFLANK" = list(pca = out_overlap_pca,  perm = permanova_result_overlap)
+)
+n.snps <- c(nLoc(rad_out_lfmm_all.filt), nLoc(rad_out_outflank.filt),
+            nLoc(rad_out_combined.filt), nLoc(rad_out_overlap.filt))
+
+pca.panel <- function(x, title, n) {
+  pve <- 100 * x$pca$eig / sum(x$pca$eig)
+  df  <- data.frame(PC1 = x$pca$li[, 1], PC2 = x$pca$li[, 2],
+                    Treatment = factor(poplist.names, levels = c("CONCON", "STRCON", "CONROD", "STRROD")))
+  lab <- sprintf("%d SNPs\nPERMANOVA R² = %.2f, p = %s", n,
+                 x$perm$R2[1], format(x$perm$`Pr(>F)`[1], digits = 2))
+  ggplot(df, aes(PC1, PC2, colour = Treatment)) +
+    geom_point(size = 1.8, alpha = 0.8) +
+    stat_ellipse(linewidth = 0.4) +
+    scale_colour_manual(values = col_pal) +
+    annotate("text", x = -Inf, y = Inf, label = lab, hjust = -0.05, vjust = 1.2, size = 2.8) +
+    labs(title = title,
+         x = sprintf("PC1 (%.1f%%)", pve[1]), y = sprintf("PC2 (%.1f%%)", pve[2])) +
+    theme_classic(base_size = 10) +
+    theme(plot.title = element_text(face = "bold", size = 10))
+}
+
+fig.s.pca <- wrap_plots(Map(pca.panel, pca.sets, names(pca.sets), n.snps), ncol = 2) +
+  plot_layout(guides = "collect") & theme(legend.position = "bottom")
+
+open.png("figures/Figure.S.outlier.PCA.png", width = 8, height = 8, res = 300)
+print(fig.s.pca)
+invisible(dev.off())
+fig.s.pca
+```
+
+![](Analysis_files/figure-gfm/unnamed-chunk-118-1.png)<!-- -->
 
 # Gene Ontology Enrichment Analysis — Combined Outliers (LFMM2 ∪ OutFLANK)
 
@@ -3265,7 +3372,7 @@ GO_plot <- ggplot(merged_out_genes, aes(x = Term, y = -log(Fisher), size = prop.
 GO_plot
 ```
 
-![](Analysis_files/figure-gfm/unnamed-chunk-143-1.png)<!-- -->
+![](Analysis_files/figure-gfm/unnamed-chunk-145-1.png)<!-- -->
 
 ``` r
 png(filename = "figures/GO_enrichment_plot.png",
@@ -3622,10 +3729,10 @@ GO_plot_overlap <- ggplot(merged_overlap_genes, aes(x = Term, y = -log(Fisher), 
 GO_plot_overlap
 ```
 
-    ## Warning: Removed 2 rows containing missing values or values outside the scale
-    ## range (`geom_point()`).
+    ## Warning: Removed 2 rows containing missing values or values outside the scale range
+    ## (`geom_point()`).
 
-![](Analysis_files/figure-gfm/unnamed-chunk-156-1.png)<!-- -->
+![](Analysis_files/figure-gfm/unnamed-chunk-158-1.png)<!-- -->
 
 ``` r
 png(filename = "figures/GO_enrichment_overlap_plot.png",
@@ -3637,8 +3744,8 @@ png(filename = "figures/GO_enrichment_overlap_plot.png",
 print(GO_plot_overlap)
 ```
 
-    ## Warning: Removed 2 rows containing missing values or values outside the scale
-    ## range (`geom_point()`).
+    ## Warning: Removed 2 rows containing missing values or values outside the scale range
+    ## (`geom_point()`).
 
 ``` r
 dev.off()
@@ -3678,10 +3785,10 @@ GO_comparison_plot <- ggplot(GO_comparison, aes(x = Term, y = -log(Fisher), size
 GO_comparison_plot
 ```
 
-    ## Warning: Removed 2 rows containing missing values or values outside the scale
-    ## range (`geom_point()`).
+    ## Warning: Removed 2 rows containing missing values or values outside the scale range
+    ## (`geom_point()`).
 
-![](Analysis_files/figure-gfm/unnamed-chunk-159-1.png)<!-- -->
+![](Analysis_files/figure-gfm/unnamed-chunk-161-1.png)<!-- -->
 
 ``` r
 png(filename = "figures/GO_enrichment_comparison_plot.png",
@@ -3693,8 +3800,8 @@ png(filename = "figures/GO_enrichment_comparison_plot.png",
 print(GO_comparison_plot)
 ```
 
-    ## Warning: Removed 2 rows containing missing values or values outside the scale
-    ## range (`geom_point()`).
+    ## Warning: Removed 2 rows containing missing values or values outside the scale range
+    ## (`geom_point()`).
 
 ``` r
 dev.off()
