@@ -1791,14 +1791,14 @@ cd $FST
 for t in str-con con-rod str-rod; do
   [ -s con-con_vs_$t.$TAG.windowed.weir.fst ] && continue
   vcftools --gzvcf $VCF --weir-fst-pop $ND/con-con.txt --weir-fst-pop $ND/$t.txt \
-    --fst-window-size $W --fst-window-step $W --out con-con_vs_$t.$TAG 2> /dev/null &
+    --fst-window-size $W --fst-window-step $W --out con-con_vs_$t.$TAG 2> con-con_vs_$t.$TAG.err &
 done
 
 cd $ND
 for t in con-con str-con con-rod str-rod; do
   [ -s $t.$TAG.windowed.pi ] && continue
   bcftools view --threads 5 $VCF -S $t.txt | \
-    vcftools --vcf - --window-pi $W --out $t.$TAG 2> /dev/null &
+    vcftools --vcf - --window-pi $W --out $t.$TAG 2> $t.$TAG.err &
 done
 wait
 
@@ -1815,7 +1815,7 @@ wait
 for f in $FST/con-con_vs_{str-con,con-rod,str-rod}.$TAG.windowed.weir.fst \
          $ND/{con-con,str-con,con-rod,str-rod}.$TAG.windowed.pi \
          $HET/{CONCON,CONROD,STRCON,STRROD}.het.$TAG.bed; do
-  [ -s $f ] || { echo "missing or empty: $f" >&2; exit 1; }
+  [ -s $f ] || { echo "missing or empty: $f" >&2; tail -5 ${f%%.windowed*}.err 2>/dev/null >&2; exit 1; }
 done
 ```
 
@@ -1931,8 +1931,12 @@ meadow.plot <- ggplot(meadow, aes(MID, FST, colour = RATIO.plot)) +
                          midpoint = 0, limits = c(-lim, lim), name = leg.title) +
   facet_grid(COMP ~ CHR, scales = "free_x", space = "free_x", switch = "x") +
   scale_x_continuous(breaks = NULL, expand = c(0.01, 0)) +
-  guides(colour = guide_colourbar(title.position = "left", title.vjust = 0.8,
-                                  barwidth = unit(7, "cm"), barheight = unit(3, "mm"))) +
+  # ggplot2 >= 4: title.vjust inside the guide builds an element_text that can't merge with
+  # the element_markdown legend title, so the guide's own theme only carries sizes (units).
+  # Set via the guide, legend.key.width is the bar length itself (theme-wide it's x5).
+  guides(colour = guide_colourbar(theme = theme(legend.key.width  = unit(7, "cm"),
+                                                legend.key.height = unit(3, "mm"),
+                                                legend.title.position = "left"))) +
   labs(x = "Chromosome",
        y = sprintf("Weighted F<sub>ST</sub> (%g kb)", meadow.win / 1000)) +
   theme(legend.position = "bottom", legend.direction = "horizontal",
@@ -1941,7 +1945,7 @@ meadow.plot <- ggplot(meadow, aes(MID, FST, colour = RATIO.plot)) +
         strip.placement = "outside", strip.background = element_blank(),
         strip.text.y = element_text(angle = 0, hjust = 0),
         axis.title.y = ggtext::element_markdown(),
-        legend.title = ggtext::element_markdown(size = 9),
+        legend.title = ggtext::element_markdown(size = 9, vjust = 0.8),
         panel.background = element_rect(fill = NA, colour = "grey85", linewidth = 0.3))
 
 open.png("figures/Figure3.png", width = 10, height = 6, res = 300)
