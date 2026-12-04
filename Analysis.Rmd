@@ -13,6 +13,8 @@ Sys.setenv(DISPLAY = "")
 # Setup R and Environment
 This scripts assumes the directory structure of the github repository and that all demultiplexed sequencing reads are in the `./analysis` directory
 
+Analyses that are no longer part of the pipeline are kept, unevaluated, in `Archive.Rmd`.
+
 ```{r}
 library(OutFLANK)
 library(bigsnpr)
@@ -651,14 +653,12 @@ cat ./results/outliers_lfmm2_CB.loci.txt ./results/outliers_lfmm2_CADO_098.loci.
 awk '{print $1 "\t" $2-1 "\t" $2}' ./results/all_lfmm2_outliers | bedtools sort -i - > ./results/outliers_lfmm2.bed
 ```
 
-### Create outlier VCF for validation
+### Index the filtered VCF
 ```{bash eval=FALSE}
 source activate ROD_CADO
 cd ./analysis/outlier_detection
 
 bcftools index --threads 20 ../raw.vcf/filtered/SNP.TRSdp10g1.FIL.vcf.gz
-
-bcftools view --threads 20 -R ./results/outliers_lfmm2_CB.loci.txt ../raw.vcf/filtered/SNP.TRSdp10g1.FIL.vcf.gz -O b -o outliers_lfmm2_CB.recode.vcf
 ```
 
 # FST and OutFLANK
@@ -698,46 +698,20 @@ if (file.exists(svd_file)) {
 stopifnot(length(attr(obj.svd, "subset")) > 0)
 ```
 
-```{r, eval=FALSE}
-write(paste(CHR[attr(obj.svd, "subset")],
-            POS[attr(obj.svd, "subset")], sep='\t'),
-      "./analysis/FST/ThinnedSNPs.maskedPCs.txt")
-```
-
-```{bash, eval= FALSE}
-source activate ROD_CADO
-cd ./analysis/FST
-rm -f random.50k.snps
-
-cut -f1 ThinnedSNPs.maskedPCs.txt| uniq | parallel "grep {} ThinnedSNPs.maskedPCs.txt | shuf  2>/dev/null | shuf 2>/dev/null | shuf 2>/dev/null| head -5000" >> random.50k.snps
-
-```
-
 ```{bash, eval=FALSE}
 source activate ROD_CADO
 cd ./analysis/FST
-
-plink2 --bfile ../raw.vcf/filtered/TRSdp10g1.FIL --make-bed --allow-extra-chr --extract bed0 <(mawk '{print $1"\t"$2-1"\t"$2}' random.50k.snps ) --out random50k
 
 mawk 'NR==1{print "IND\tPOP"};NR >0 {print $0}' ../popmap > popmap.txt
 ```
 
 ```{r}
-rds.random <- snp_readBed("./analysis/FST/random50k.bed", backingfile = tempfile())
 popmap <- read.table("./analysis/FST/popmap.txt", header=TRUE)
 popmap$TREAT <- c(rep("CONCON",20),rep("STRCON",20),rep("CONROD",20),rep("STRROD",20))
-
-random <- snp_attach(rds.random)
-G.r <- random$genotypes
-CHR.r <- random$map$chromosome
-POS.r <- random$map$physical.pos
-
 ```
 
 ```{r eval=FALSE}
 my_fst <- MakeDiploidFSTMat(G[], locusNames = paste0(CHR,"_", POS), popNames = popmap$TREAT)
-
-my_fst.r <- MakeDiploidFSTMat(G.r[], locusNames = paste0(CHR.r,"_", POS.r), popNames = popmap$TREAT)
 ```
 
 
@@ -795,12 +769,6 @@ withr::with_options(c(scipen = 10), write(paste(plot.df$CHRR,plot.df$BP-1,plot.d
 ```{bash}
 source activate ROD_CADO
 cd ./analysis/FST
-bedtools intersect -b <(sort -k 1,1 -k2,2n FST_Outflank.bed) -a <(sort -k 1,1 -k2,2n ../diversity_statistics/het/10kb.bed) -wa -wb -sorted  |bedtools merge -d -1 -c 7,8 -o mean,distinct | mawk 'BEGIN {print "CHROM\tBIN_START\tBIN_END\tWEIGHTED_FST\tOUTLIER"} { if ($0 ~ /TRUE/) {print $1 "\t" $2 "\t" $3 "\t" $4 "\tTRUE"} else {print $0}}' > OF_fst.10kb.bed
-
-cat <(echo -e "CHROM\tBIN_START\tBIN_END\tWEIGHTED_FST\tOUTLIER") OF_fst.10kb.bed <(grep TRUE FST_Outflank.bed) > OF_fst.10kb.txt
-
-
-
 cat <(echo -e "CHROM\tBIN_START\tBIN_END\tWEIGHTED_FST\tOUTLIER") FST_Outflank.bed > outlier_fst.txt
 ```
 
@@ -929,39 +897,6 @@ permanova_result_lfmm_all <- adonis2(pc_scores_lfmm_all ~ poplist.names, method 
 print(permanova_result_lfmm_all)
 ```
 
-```{r}
-pca_data_lfmm_all <- data.frame(
-  PC1 = pc_scores_lfmm_all[,1],
-  PC2 = pc_scores_lfmm_all[,2],
-  Treatment = factor(poplist.names, levels = c("CONCON", "STRCON", "CONROD", "STRROD"))
-)
-
-p_value_lfmm_all <- permanova_result_lfmm_all$`Pr(>F)`[1]
-eigenvalues_lfmm_all <- eigen(cov(pca_data_lfmm_all[, c("PC1", "PC2")]))$values
-pve_lfmm_all <- eigenvalues_lfmm_all / sum(eigenvalues_lfmm_all) * 100
-
-outlier.pca.lfmm.all.plot <- ggplot(pca_data_lfmm_all, aes(x = PC1, y = PC2, color = Treatment)) +
-  geom_point(size = 2.5, alpha = 0.8) +
-  stat_ellipse() +
-  scale_color_manual(values = col_pal) +
-  labs(
-    title = "PCA of All LFMM2 Outlier SNPs",
-    x = paste0("PC1 (", round(pve_lfmm_all[1], 1), "%)"),
-    y = paste0("PC2 (", round(pve_lfmm_all[2], 1), "%)")
-  ) +
-  annotate("text", x = -Inf, y = -Inf,
-           label = paste("PERMANOVA p =", format(p_value_lfmm_all, digits = 2)),
-           hjust = -0.1, vjust = -1, size = 3.5) +
-  theme_classic(base_size = 13) +
-  theme(
-    plot.title = element_text(face = "bold"),
-    legend.title = element_text(face = "bold"),
-    legend.position = "right"
-  )
-
-outlier.pca.lfmm.all.plot
-```
-
 ## Validate OutFLANK outliers with PCA and PERMANOVA
 
 ### Create VCF for OutFLANK outliers
@@ -987,39 +922,6 @@ pc_scores_outflank <- out_outflank_pca$li
 ```{r}
 permanova_result_outflank <- adonis2(pc_scores_outflank ~ popmap$TREAT, method = "euclidean")
 print(permanova_result_outflank)
-```
-
-```{r}
-pca_data_outflank <- data.frame(
-  PC1 = pc_scores_outflank[,1],
-  PC2 = pc_scores_outflank[,2],
-  Treatment = factor(poplist.names, levels = c("CONCON", "STRCON", "CONROD", "STRROD"))
-)
-
-p_value_outflank <- permanova_result_outflank$`Pr(>F)`[1]
-eigenvalues_outflank <- eigen(cov(pca_data_outflank[, c("PC1", "PC2")]))$values
-pve_outflank <- eigenvalues_outflank / sum(eigenvalues_outflank) * 100
-
-outlier.pca.outflank.plot <- ggplot(pca_data_outflank, aes(x = PC1, y = PC2, color = Treatment)) +
-  geom_point(size = 2.5, alpha = 0.8) +
-  stat_ellipse() +
-  scale_color_manual(values = col_pal) +
-  labs(
-    title = "PCA of OutFLANK Outlier SNPs",
-    x = paste0("PC1 (", round(pve_outflank[1], 1), "%)"),
-    y = paste0("PC2 (", round(pve_outflank[2], 1), "%)")
-  ) +
-  annotate("text", x = -Inf, y = -Inf,
-           label = paste("PERMANOVA p =", format(p_value_outflank, digits = 2)),
-           hjust = -0.1, vjust = -1, size = 3.5) +
-  theme_classic(base_size = 13) +
-  theme(
-    plot.title = element_text(face = "bold"),
-    legend.title = element_text(face = "bold"),
-    legend.position = "right"
-  )
-
-outlier.pca.outflank.plot
 ```
 
 ## PCA of combined LFMM2 and OutFLANK outliers
@@ -1050,39 +952,6 @@ pc_scores_combined <- out_combined_pca$li
 ```{r}
 permanova_result_combined <- adonis2(pc_scores_combined ~ popmap$TREAT, method = "euclidean")
 print(permanova_result_combined)
-```
-
-```{r}
-pca_data_combined <- data.frame(
-  PC1 = pc_scores_combined[,1],
-  PC2 = pc_scores_combined[,2],
-  Treatment = factor(poplist.names, levels = c("CONCON", "STRCON", "CONROD", "STRROD"))
-)
-
-p_value_combined <- permanova_result_combined$`Pr(>F)`[1]
-eigenvalues_combined <- eigen(cov(pca_data_combined[, c("PC1", "PC2")]))$values
-pve_combined <- eigenvalues_combined / sum(eigenvalues_combined) * 100
-
-outlier.pca.combined.plot <- ggplot(pca_data_combined, aes(x = PC1, y = PC2, color = Treatment)) +
-  geom_point(size = 2.5, alpha = 0.8) +
-  stat_ellipse() +
-  scale_color_manual(values = col_pal) +
-  labs(
-    title = "PCA of Combined LFMM2 + OutFLANK Outlier SNPs",
-    x = paste0("PC1 (", round(pve_combined[1], 1), "%)"),
-    y = paste0("PC2 (", round(pve_combined[2], 1), "%)")
-  ) +
-  annotate("text", x = -Inf, y = -Inf,
-           label = paste("PERMANOVA p =", format(p_value_combined, digits = 2)),
-           hjust = -0.1, vjust = -1, size = 3.5) +
-  theme_classic(base_size = 13) +
-  theme(
-    plot.title = element_text(face = "bold"),
-    legend.title = element_text(face = "bold"),
-    legend.position = "right"
-  )
-
-outlier.pca.combined.plot
 ```
 
 ## PCA of overlapping LFMM2 and OutFLANK outlier loci
@@ -1117,43 +986,12 @@ permanova_result_overlap <- adonis2(pc_scores_overlap ~ popmap$TREAT, method = "
 print(permanova_result_overlap)
 ```
 
-```{r}
-pca_data_overlap <- data.frame(
-  PC1 = pc_scores_overlap[,1],
-  PC2 = pc_scores_overlap[,2],
-  Treatment = factor(poplist.names, levels = c("CONCON", "STRCON", "CONROD", "STRROD"))
-)
-
-p_value_overlap <- permanova_result_overlap$`Pr(>F)`[1]
-eigenvalues_overlap <- eigen(cov(pca_data_overlap[, c("PC1", "PC2")]))$values
-pve_overlap <- eigenvalues_overlap / sum(eigenvalues_overlap) * 100
-
-outlier.pca.overlap.plot <- ggplot(pca_data_overlap, aes(x = PC1, y = PC2, color = Treatment)) +
-  geom_point(size = 2.5, alpha = 0.8) +
-  stat_ellipse() +
-  scale_color_manual(values = col_pal) +
-  labs(
-    title = "PCA of Overlapping LFMM2 & OutFLANK Outlier SNPs",
-    x = paste0("PC1 (", round(pve_overlap[1], 1), "%)"),
-    y = paste0("PC2 (", round(pve_overlap[2], 1), "%)")
-  ) +
-  annotate("text", x = -Inf, y = -Inf,
-           label = paste("PERMANOVA p =", format(p_value_overlap, digits = 2)),
-           hjust = -0.1, vjust = -1, size = 3.5) +
-  theme_classic(base_size = 13) +
-  theme(
-    plot.title = element_text(face = "bold"),
-    legend.title = element_text(face = "bold"),
-    legend.position = "right"
-  )
-
-outlier.pca.overlap.plot
-```
 # Figure 2 — Genome-wide LFMM association and focal outlier regions
 
 Panel A is the genome-wide LFMM Manhattan; panel B is a grid of focal outlier regions
 showing the per-SNP association signal, π, observed heterozygosity and Tajima's *D* by
-treatment. The outlier PCA is optional (`show.pca`).
+treatment. The PCA of outlier loci is a supplement figure (see *Supplement: PCA of outlier
+loci*); the optional PCA panel this figure once carried is in `Archive.Rmd`.
 
 Focal loci can be chosen two ways (`focal.by`):
 
@@ -1174,8 +1012,7 @@ window and re-bin the diversity metrics at 500 bp. The genome-wide 10 kb bins us
 are far too coarse at this scale.
 
 Depends on objects built above: the LFMM fits (`oys_rod_CB.pv`, `adj.pv_rod_CADO`,
-`adj.pv_rod_DIS` and their q-values), and — only when `show.pca = TRUE` —
-`pca_data_combined`, `pve_combined`, `p_value_combined`.
+`adj.pv_rod_DIS` and their q-values).
 
 ## Settings
 
@@ -1191,7 +1028,6 @@ genic.only    <- FALSE        # TRUE skips SNPs with no overlapping gene (pvalue
 flank         <- 12000        # bp either side of the focal SNP
 binsize       <- 500          # bp, for the focal-region diversity tracks
 smooth.bins   <- 8            # centred rolling mean over this many bins; 1 = raw
-show.pca      <- FALSE        # TRUE puts the outlier PCA back in as a panel
 ins.top       <- "FST"       # top row of the focal panels: "LFMM" or "FST"
 strip.theme   <- NA           # show the GO theme on the panel strip; NA = always (3-row label)
 
@@ -1572,31 +1408,6 @@ fig2.man <- ggplot(man.plot, aes(x = BPcum, y = LOGP)) +
 if (preview) fig2.man
 ```
 
-## Optional PCA panel
-
-Ascertainment caveat: the union outlier set includes 107 SNPs that LFMM selected on
-`Combined_Bin`, so a PCA of those loci partly recovers the variable they were selected from,
-and the PERMANOVA inherits the same circularity. This is why the panel is off by default.
-
-```{r}
-# only built when requested, so the figure does not depend on the PCA sections having run
-fig2.pca <- NULL
-if (show.pca) {
-  fig2.pca <- ggplot(pca_data_combined, aes(x = PC1, y = PC2, color = Treatment)) +
-    geom_point(size = 2, alpha = 0.85) +
-    scale_color_manual(values = col_pal) +
-    labs(x = paste0("PC1 (", round(pve_combined[1], 1), "%)"),
-         y = paste0("PC2 (", round(pve_combined[2], 1), "%)")) +
-    annotate("text", x = -Inf, y = -Inf,
-             label = paste("PERMANOVA p =", format(p_value_combined, digits = 2)),
-             hjust = -0.15, vjust = -1, size = 3) +
-    guides(colour = "none") +
-    theme_classic(base_size = 10)
-}
-
-if (preview) fig2.pca
-```
-
 ## Focal region panels
 
 ```{r}
@@ -1699,12 +1510,7 @@ if (preview) fig2.ins
 ## Assemble
 
 ```{r}
-fig2 <- if (show.pca) {
-  fig2.man / (fig2.pca | fig2.ins) +
-    plot_layout(heights = c(1, 2.6), widths = c(0.62, 1.38), guides = "collect")
-} else {
-  fig2.man / fig2.ins + plot_layout(heights = c(1, 2.4), guides = "collect")
-}
+fig2 <- fig2.man / fig2.ins + plot_layout(heights = c(1, 2.4), guides = "collect")
 
 fig2 <- fig2 + plot_annotation(tag_levels = "A") &
   theme(legend.position = "bottom",
@@ -1714,8 +1520,8 @@ if (preview) fig2
 ```
 
 ```{r}
-fig.w <- if (show.pca) 7.5 else max(7.5, 1.55 * nrow(focal))
-fig.h <- if (show.pca) 9 else 8
+fig.w <- max(7.5, 1.55 * nrow(focal))
+fig.h <- 8
 
 open.png("figures/Figure2.png", width = fig.w, height = fig.h, res = 300)
 print(fig2)
@@ -1740,7 +1546,8 @@ Differences from the tutorial, and why:
 * **5 kb non-overlapping windows** (`meadow.win`; tutorial: 15 kb windows, 5 kb step). F~ST~,
   π and H~o~ are recomputed on this grid in the chunk below, so the three statistics share one
   grid. The genome-wide 10 kb π / H~o~ / Tajima's *D* windows used elsewhere are untouched.
-  Set `meadow.win <- 10000` (and `W=10000` in the bash chunk) to get the 10 kb version back.
+  The original 10 kb grid is in `Archive.Rmd`; with its output files in place,
+  `meadow.win <- 10000` still works.
 * **F~ST~ from VCFtools**, not pixy. pixy needs an all-sites VCF; F~ST~ is computed from
   variant sites either way, and this keeps it on the same filtered VCF as everything else.
 * **Shared colour scale across comparisons** (tutorial: one scale per comparison), so colour
@@ -1751,23 +1558,6 @@ outlier claims rest on LFMM2 and OutFLANK. Windows that contain one of those out
 ringed (`meadow.mark.tests`) so the two can be compared directly.
 
 ## Pairwise windowed F~ST~
-
-```{bash, eval=FALSE}
-source activate ROD_CADO
-mkdir -p ./analysis/FST/pairwise
-cd ./analysis/FST/pairwise
-
-# population files written in the Nucleotide diversity section
-# 10 kb version (files without a size tag); kept so meadow.win <- 10000 still works
-for t in str-con con-rod str-rod; do
-  vcftools --gzvcf ../../raw.vcf/filtered/SNP.TRSdp10g1.FIL.vcf.gz \
-    --weir-fst-pop ../../diversity_statistics/nd/con-con.txt \
-    --weir-fst-pop ../../diversity_statistics/nd/$t.txt \
-    --fst-window-size 10000 --fst-window-step 10000 \
-    --out con-con_vs_$t &
-done
-wait
-```
 
 ### Meadow grid at 5 kb: F~ST~, π and H~o~
 
@@ -1829,7 +1619,7 @@ meadow.ref        <- "CONCON"  # denominator of every comparison
 meadow.q          <- 0.01      # tail used for both the FST and the ratio cut-offs
 meadow.min.snps   <- 10        # drop windows with fewer variant sites before any cut-off
 meadow.mark.tests <- TRUE      # ring windows that contain an LFMM2 / OutFLANK outlier
-meadow.win        <- 5000      # bp; must match W in the 5 kb bash chunk (10000 = original grid)
+meadow.win        <- 5000      # bp; must match W in the 5 kb bash chunk (10000 = original grid, see Archive.Rmd)
 meadow.tag        <- if (meadow.win == 10000) "" else paste0(".", meadow.win / 1000, "kb")
 ```
 
@@ -2241,9 +2031,10 @@ Four panels, one per outlier set: (A) LFMM2 (all three models), (B) OutFLANK, (C
 (D) LFMM2 ∩ OutFLANK. Reuses the dudi.pca and PERMANOVA objects from the
 *Validate … with PCA and PERMANOVA* sections above; nothing is recomputed.
 
-Axis % here is PC eigenvalue / total inertia (`$eig`). The single-set plots above divide by
-PC1 + PC2 only, which overstates both axes. These loci were selected for treatment
-association, so separation is expected: the legend should call the PERMANOVA descriptive.
+Axis % here is PC eigenvalue / total inertia (`$eig`). The single-set plots this figure
+replaced (now in `Archive.Rmd`) divided by PC1 + PC2 only, which overstated both axes. These
+loci were selected for treatment association, so separation is expected: the legend should
+call the PERMANOVA descriptive.
 
 ```{r}
 pca.sets <- list(
@@ -2699,4 +2490,204 @@ png(filename = "figures/GO_enrichment_comparison_plot.png",
     bg = "transparent")
 print(GO_comparison_plot)
 dev.off()
+```
+
+# Gene Ontology Enrichment Analysis — per LFMM2 model
+
+The union analysis above pools every outlier. This section runs the same enrichment once per
+LFMM2 model (CADO, Disease, Combined), so the Discussion can say what each model selected and
+whether the models share any term.
+
+Everything matches the union analysis: a SNP is assigned to a gene when it falls inside the
+gene's interval in `sorted.ref3.0.gene.bed`; only `LOC` genes with a GO annotation enter the
+test; the gene universe, the `weight01` algorithm, Fisher's exact test and the p < 0.05 cut-off
+are unchanged. The gene assignment is done in R here, so there is no extra bash step. The rule
+was checked against the tracked union files: it returns the 97 genes in `Sig.gene.ROD.CADO.LOC`
+and the 80 of them that carry a GO annotation.
+
+Read the single-stressor results as descriptive. The CADO model has 5 outlier SNPs and the
+Disease model 3, so each enrichment rests on a handful of genes, and a term annotated to one of
+them will often pass p < 0.05.
+
+Depends on `all_genes`, `all_gene2go`, `cand_genes`, `gene2go_topgo`, `topDiffGenes` and
+`merged_out_genes` from the union GO section.
+
+## Assign outlier SNPs to genes, per model
+
+```{r}
+go.models <- c(CADO     = "analysis/outlier_detection/results/outliers_lfmm2_CADO_098.loci.txt",
+               Disease  = "analysis/outlier_detection/results/outliers_lfmm2_DIS_098.loci.txt",
+               Combined = "analysis/outlier_detection/results/outliers_lfmm2_CB.loci.txt")
+
+go.gene.bed <- fread("./other_files/sorted.ref3.0.gene.bed", header = FALSE, sep = "\t",
+                     select = c(1, 2, 3, 10), col.names = c("CHROM", "GSTART", "GEND", "ATTR"))
+go.gene.bed[, GENE := str_match(ATTR, "gene=([^;]+)")[, 2]]
+go.gene.bed <- go.gene.bed[grepl("^LOC", GENE)]
+
+# Same overlap rule as `bedtools intersect` on a 1-bp SNP interval: GSTART < POS <= GEND.
+snp.genes <- function(loci.file) {
+  loci <- fread(loci.file, header = FALSE, col.names = c("SNP.CHROM", "SNP.POS"))
+  hits <- unlist(lapply(seq_len(nrow(loci)), function(i) {
+    chr.i <- loci$SNP.CHROM[i]
+    pos.i <- loci$SNP.POS[i]
+    go.gene.bed[CHROM == chr.i & GSTART < pos.i & GEND >= pos.i, GENE]
+  }))
+  sort(unique(as.character(hits)))
+}
+
+go.model.snps  <- sapply(go.models, function(f) nrow(fread(f, header = FALSE)))
+go.model.genes <- lapply(go.models, snp.genes)
+
+go.model.gene.tab <- rbindlist(lapply(names(go.model.genes), function(m) {
+  d <- data.table(gene_name = go.model.genes[[m]])
+  d[, `:=`(model = m, has.GO = gene_name %in% all_genes)]
+  d
+}))
+setcolorder(go.model.gene.tab, c("model", "gene_name", "has.GO"))
+fwrite(go.model.gene.tab, "analysis/GO/LFMM2_per_model_genes.csv")
+```
+
+## Enrichment per model
+
+`run.go()` repeats the union analysis for any set of candidate genes: one topGO run per
+ontology, the same significance filter, and the same gene-by-term output table. An ontology
+that cannot be tested (for example, no candidate gene annotated in it) is skipped with a
+message instead of stopping the knit.
+
+```{r}
+go.ontologies <- c(BP = "Biological Processes", CC = "Cellular Components",
+                   MF = "Molecular Functions")
+
+run.go <- function(cand, label) {
+  cand <- intersect(cand, all_genes)          # only genes with a GO annotation can be tested
+  if (length(cand) == 0) return(NULL)
+  gene.list <- factor(as.integer(all_genes %in% cand), levels = c(0, 1))
+  names(gene.list) <- all_genes
+
+  cand.go <- all_gene2go[all_gene2go$gene_name %in% cand, ] %>%
+    separate_rows(GeneOntologyIDs, sep = ";")
+  cand.go$GeneOntologyIDs <- trimws(cand.go$GeneOntologyIDs)
+
+  res <- lapply(names(go.ontologies), function(ont) {
+    tryCatch({
+      go.data <- new("topGOdata", ontology = ont, gene2GO = gene2go_topgo, allGenes = gene.list,
+                     annot = annFUN.gene2GO, geneSel = topDiffGenes)
+      go.test <- runTest(go.data, algorithm = "weight01", statistic = "fisher")
+      en <- GenTable(go.data, Fisher = go.test, orderBy = "Fisher", topNodes = 100, numChar = 100)
+      en$Fisher <- as.numeric(en$Fisher)
+      en <- en[en$Fisher < 0.05, ]
+      en$GO.ID <- trimws(en$GO.ID)
+      out <- cand.go %>%
+        left_join(en, by = c("GeneOntologyIDs" = "GO.ID")) %>%
+        na.omit()
+      out <- as.data.frame(out)
+      out$ontology <- rep(go.ontologies[[ont]], nrow(out))
+      out
+    }, error = function(e) {
+      message("GO skipped for ", label, " / ", ont, ": ", conditionMessage(e))
+      NULL
+    })
+  })
+
+  res <- do.call(rbind, res)
+  if (is.null(res) || nrow(res) == 0) return(NULL)
+  res$prop.sig.genes <- res$Significant / res$Annotated
+  res <- unique(res)
+  res$model <- rep(label, nrow(res))
+  res
+}
+```
+
+```{r}
+go.model.res <- lapply(names(go.models), function(m) run.go(go.model.genes[[m]], m))
+names(go.model.res) <- names(go.models)
+
+go.model.all <- do.call(rbind, go.model.res)
+if (!is.null(go.model.all))
+  write.csv(go.model.all, "analysis/GO/ROD_LFMM2_per_model_GO_en_sig_gene.csv", row.names = FALSE)
+```
+
+Check that the helper agrees with the union analysis when it is given the union's own genes.
+This prints `TRUE` or `FALSE`; it does not stop the knit.
+
+```{r}
+go.check <- run.go(cand_genes, "Union")
+cat("run.go() reproduces the union result:",
+    setequal(unique(go.check$GeneOntologyIDs), unique(merged_out_genes$GeneOntologyIDs)), "\n")
+```
+
+## Compare the models
+
+```{r}
+go.count <- function(r, what, ont = NULL) {
+  if (is.null(r)) return(0L)
+  if (!is.null(ont)) r <- r[r$ontology == go.ontologies[[ont]], ]
+  length(unique(r[[what]]))
+}
+
+go.model.summary <- data.frame(
+  model          = names(go.models),
+  snps           = as.integer(go.model.snps),
+  genes          = sapply(go.model.genes, length),
+  genes.with.GO  = sapply(go.model.genes, function(g) sum(g %in% all_genes)),
+  terms          = sapply(go.model.res, go.count, what = "GeneOntologyIDs"),
+  BP             = sapply(go.model.res, go.count, what = "GeneOntologyIDs", ont = "BP"),
+  CC             = sapply(go.model.res, go.count, what = "GeneOntologyIDs", ont = "CC"),
+  MF             = sapply(go.model.res, go.count, what = "GeneOntologyIDs", ont = "MF"),
+  genes.in.terms = sapply(go.model.res, go.count, what = "gene_name"),
+  row.names      = NULL
+)
+write.csv(go.model.summary, "analysis/GO/LFMM2_per_model_GO_summary.csv", row.names = FALSE)
+go.model.summary
+```
+
+```{r}
+go.terms <- lapply(go.model.res, function(r)
+  if (is.null(r)) character(0) else unique(r$GeneOntologyIDs))
+single.terms <- union(go.terms$CADO, go.terms$Disease)
+single.genes <- union(go.model.genes$CADO, go.model.genes$Disease)
+
+cat("Single-stressor models (CADO + Disease):", length(single.genes), "genes,",
+    length(single.terms), "enriched terms\n")
+cat("Combined model:", length(go.model.genes$Combined), "genes,",
+    length(go.terms$Combined), "enriched terms\n")
+cat("Genes shared between the Combined and single-stressor models:",
+    length(intersect(go.model.genes$Combined, single.genes)), "\n")
+cat("Enriched terms shared between the Combined and single-stressor models:",
+    length(intersect(go.terms$Combined, single.terms)), "\n")
+intersect(go.terms$Combined, single.terms)
+```
+
+## Plot enrichment per model
+
+Same layout as the union plot, with one facet row per ontology and model.
+
+```{r}
+if (!is.null(go.model.all)) {
+  go.model.all$model <- factor(go.model.all$model, levels = names(go.models))
+
+  GO_model_plot <- ggplot(go.model.all, aes(x = Term, y = -log(Fisher), size = prop.sig.genes, fill = -log(Fisher))) +
+    expand_limits(y = 1.5) +
+    ylim(1, 7.25) +
+    geom_hline(yintercept = -log10(0.01), linetype = "longdash", colour = "black", linewidth = .6) +
+    geom_hline(yintercept = -log10(0.001), linetype = "solid", colour = "black", linewidth = .6) +
+    geom_point(shape = 21) +
+    scale_size(range = c(2, 12)) +
+    scale_fill_continuous(low = "#1AD3D1FF", high = "#4686FBFF") +
+    xlab('') +
+    ylab('Enrichment score') +
+    theme_bw() +
+    facet_grid(vars(ontology, model), scales = "free", space = "free_y") +
+    coord_flip() +
+    theme(strip.text.y = element_text(angle = 0, size = 8))
+
+  png(filename = "figures/GO_enrichment_per_model_plot.png",
+      type = "cairo",
+      width = 3000,
+      height = 2500,
+      res = 200,
+      bg = "transparent")
+  print(GO_model_plot)
+  dev.off()
+}
 ```

@@ -1,0 +1,332 @@
+---
+title: "Archived analyses for Zyck et al. 2026"
+output: github_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, eval = FALSE)
+```
+
+Analyses that were once part of `Analysis.Rmd` and are no longer part of the pipeline. Nothing
+here is run by the main knit, and every chunk in this file defaults to `eval = FALSE`. The code
+is unchanged from `Analysis.Rmd` at commit `6a54c0b` (2026-12-04). Each section says where it
+came from, why it moved, and what it needs if it is ever pasted back.
+
+# Random 50k SNP set for OutFLANK
+
+**From:** *FST and OutFLANK*. **Why moved:** OutFLANK takes its neutral set from the LD-pruned
+`snp_autoSVD` subset (`obj.svd`); the random 50k set and its F~ST~ matrix (`my_fst.r`) were
+never used downstream. The evaluated chunk also made every knit depend on
+`analysis/FST/random50k.bed`. **Needs:** `obj.svd`, `CHR`, `POS`, `G`. The `popmap` lines and
+the `my_fst` line shown here are still in `Analysis.Rmd`.
+
+```{r, eval=FALSE}
+write(paste(CHR[attr(obj.svd, "subset")],
+            POS[attr(obj.svd, "subset")], sep='\t'),
+      "./analysis/FST/ThinnedSNPs.maskedPCs.txt")
+```
+
+```{bash, eval= FALSE}
+source activate ROD_CADO
+cd ./analysis/FST
+rm -f random.50k.snps
+
+cut -f1 ThinnedSNPs.maskedPCs.txt| uniq | parallel "grep {} ThinnedSNPs.maskedPCs.txt | shuf  2>/dev/null | shuf 2>/dev/null | shuf 2>/dev/null| head -5000" >> random.50k.snps
+
+```
+
+```{bash, eval=FALSE}
+source activate ROD_CADO
+cd ./analysis/FST
+
+plink2 --bfile ../raw.vcf/filtered/TRSdp10g1.FIL --make-bed --allow-extra-chr --extract bed0 <(mawk '{print $1"\t"$2-1"\t"$2}' random.50k.snps ) --out random50k
+
+mawk 'NR==1{print "IND\tPOP"};NR >0 {print $0}' ../popmap > popmap.txt
+```
+
+```{r}
+rds.random <- snp_readBed("./analysis/FST/random50k.bed", backingfile = tempfile())
+popmap <- read.table("./analysis/FST/popmap.txt", header=TRUE)
+popmap$TREAT <- c(rep("CONCON",20),rep("STRCON",20),rep("CONROD",20),rep("STRROD",20))
+
+random <- snp_attach(rds.random)
+G.r <- random$genotypes
+CHR.r <- random$map$chromosome
+POS.r <- random$map$physical.pos
+
+```
+
+```{r eval=FALSE}
+my_fst <- MakeDiploidFSTMat(G[], locusNames = paste0(CHR,"_", POS), popNames = popmap$TREAT)
+
+my_fst.r <- MakeDiploidFSTMat(G.r[], locusNames = paste0(CHR.r,"_", POS.r), popNames = popmap$TREAT)
+```
+
+# VCF of the Combined-model outliers
+
+**From:** *Outlier Detection, Create outlier VCF for validation*. **Why moved:** nothing reads
+`outliers_lfmm2_CB.recode.vcf`; the PCA sections use the all-model, OutFLANK, union and overlap
+VCFs. The `bcftools index` line from the same chunk stays in `Analysis.Rmd`.
+
+```{bash eval=FALSE}
+source activate ROD_CADO
+cd ./analysis/outlier_detection
+
+bcftools view --threads 20 -R ./results/outliers_lfmm2_CB.loci.txt ../raw.vcf/filtered/SNP.TRSdp10g1.FIL.vcf.gz -O b -o outliers_lfmm2_CB.recode.vcf
+```
+
+# OutFLANK F~ST~ averaged in 10 kb windows
+
+**From:** *FST and OutFLANK*, the bash chunk that also writes `outlier_fst.txt`. **Why moved:**
+nothing reads `OF_fst.10kb.bed` or `OF_fst.10kb.txt`, and the chunk ran a genome-wide
+`bedtools intersect` on every knit. The `outlier_fst.txt` line stays in `Analysis.Rmd`.
+
+```{bash}
+source activate ROD_CADO
+cd ./analysis/FST
+bedtools intersect -b <(sort -k 1,1 -k2,2n FST_Outflank.bed) -a <(sort -k 1,1 -k2,2n ../diversity_statistics/het/10kb.bed) -wa -wb -sorted  |bedtools merge -d -1 -c 7,8 -o mean,distinct | mawk 'BEGIN {print "CHROM\tBIN_START\tBIN_END\tWEIGHTED_FST\tOUTLIER"} { if ($0 ~ /TRUE/) {print $1 "\t" $2 "\t" $3 "\t" $4 "\tTRUE"} else {print $0}}' > OF_fst.10kb.bed
+
+cat <(echo -e "CHROM\tBIN_START\tBIN_END\tWEIGHTED_FST\tOUTLIER") OF_fst.10kb.bed <(grep TRUE FST_Outflank.bed) > OF_fst.10kb.txt
+
+
+
+cat <(echo -e "CHROM\tBIN_START\tBIN_END\tWEIGHTED_FST\tOUTLIER") FST_Outflank.bed > outlier_fst.txt
+```
+
+# Single-set outlier PCA plots
+
+**From:** *Outlier Overlap and Annotation*, one chunk at the end of each of the four
+*PCA and PERMANOVA* sections. **Why moved:** the four-panel supplement figure
+(`figures/Figure.S.outlier.PCA.png`) replaces them. Their axis percentages divide by
+PC1 + PC2 only, which overstates both axes. **Needs:** the `pc_scores_*` and
+`permanova_result_*` objects, which are still built in `Analysis.Rmd`.
+
+## All LFMM2 outliers
+
+```{r}
+pca_data_lfmm_all <- data.frame(
+  PC1 = pc_scores_lfmm_all[,1],
+  PC2 = pc_scores_lfmm_all[,2],
+  Treatment = factor(poplist.names, levels = c("CONCON", "STRCON", "CONROD", "STRROD"))
+)
+
+p_value_lfmm_all <- permanova_result_lfmm_all$`Pr(>F)`[1]
+eigenvalues_lfmm_all <- eigen(cov(pca_data_lfmm_all[, c("PC1", "PC2")]))$values
+pve_lfmm_all <- eigenvalues_lfmm_all / sum(eigenvalues_lfmm_all) * 100
+
+outlier.pca.lfmm.all.plot <- ggplot(pca_data_lfmm_all, aes(x = PC1, y = PC2, color = Treatment)) +
+  geom_point(size = 2.5, alpha = 0.8) +
+  stat_ellipse() +
+  scale_color_manual(values = col_pal) +
+  labs(
+    title = "PCA of All LFMM2 Outlier SNPs",
+    x = paste0("PC1 (", round(pve_lfmm_all[1], 1), "%)"),
+    y = paste0("PC2 (", round(pve_lfmm_all[2], 1), "%)")
+  ) +
+  annotate("text", x = -Inf, y = -Inf,
+           label = paste("PERMANOVA p =", format(p_value_lfmm_all, digits = 2)),
+           hjust = -0.1, vjust = -1, size = 3.5) +
+  theme_classic(base_size = 13) +
+  theme(
+    plot.title = element_text(face = "bold"),
+    legend.title = element_text(face = "bold"),
+    legend.position = "right"
+  )
+
+outlier.pca.lfmm.all.plot
+```
+
+## OutFLANK outliers
+
+```{r}
+pca_data_outflank <- data.frame(
+  PC1 = pc_scores_outflank[,1],
+  PC2 = pc_scores_outflank[,2],
+  Treatment = factor(poplist.names, levels = c("CONCON", "STRCON", "CONROD", "STRROD"))
+)
+
+p_value_outflank <- permanova_result_outflank$`Pr(>F)`[1]
+eigenvalues_outflank <- eigen(cov(pca_data_outflank[, c("PC1", "PC2")]))$values
+pve_outflank <- eigenvalues_outflank / sum(eigenvalues_outflank) * 100
+
+outlier.pca.outflank.plot <- ggplot(pca_data_outflank, aes(x = PC1, y = PC2, color = Treatment)) +
+  geom_point(size = 2.5, alpha = 0.8) +
+  stat_ellipse() +
+  scale_color_manual(values = col_pal) +
+  labs(
+    title = "PCA of OutFLANK Outlier SNPs",
+    x = paste0("PC1 (", round(pve_outflank[1], 1), "%)"),
+    y = paste0("PC2 (", round(pve_outflank[2], 1), "%)")
+  ) +
+  annotate("text", x = -Inf, y = -Inf,
+           label = paste("PERMANOVA p =", format(p_value_outflank, digits = 2)),
+           hjust = -0.1, vjust = -1, size = 3.5) +
+  theme_classic(base_size = 13) +
+  theme(
+    plot.title = element_text(face = "bold"),
+    legend.title = element_text(face = "bold"),
+    legend.position = "right"
+  )
+
+outlier.pca.outflank.plot
+```
+
+## Union (LFMM2 + OutFLANK)
+
+```{r}
+pca_data_combined <- data.frame(
+  PC1 = pc_scores_combined[,1],
+  PC2 = pc_scores_combined[,2],
+  Treatment = factor(poplist.names, levels = c("CONCON", "STRCON", "CONROD", "STRROD"))
+)
+
+p_value_combined <- permanova_result_combined$`Pr(>F)`[1]
+eigenvalues_combined <- eigen(cov(pca_data_combined[, c("PC1", "PC2")]))$values
+pve_combined <- eigenvalues_combined / sum(eigenvalues_combined) * 100
+
+outlier.pca.combined.plot <- ggplot(pca_data_combined, aes(x = PC1, y = PC2, color = Treatment)) +
+  geom_point(size = 2.5, alpha = 0.8) +
+  stat_ellipse() +
+  scale_color_manual(values = col_pal) +
+  labs(
+    title = "PCA of Combined LFMM2 + OutFLANK Outlier SNPs",
+    x = paste0("PC1 (", round(pve_combined[1], 1), "%)"),
+    y = paste0("PC2 (", round(pve_combined[2], 1), "%)")
+  ) +
+  annotate("text", x = -Inf, y = -Inf,
+           label = paste("PERMANOVA p =", format(p_value_combined, digits = 2)),
+           hjust = -0.1, vjust = -1, size = 3.5) +
+  theme_classic(base_size = 13) +
+  theme(
+    plot.title = element_text(face = "bold"),
+    legend.title = element_text(face = "bold"),
+    legend.position = "right"
+  )
+
+outlier.pca.combined.plot
+```
+
+## Overlap (LFMM2 and OutFLANK)
+
+```{r}
+pca_data_overlap <- data.frame(
+  PC1 = pc_scores_overlap[,1],
+  PC2 = pc_scores_overlap[,2],
+  Treatment = factor(poplist.names, levels = c("CONCON", "STRCON", "CONROD", "STRROD"))
+)
+
+p_value_overlap <- permanova_result_overlap$`Pr(>F)`[1]
+eigenvalues_overlap <- eigen(cov(pca_data_overlap[, c("PC1", "PC2")]))$values
+pve_overlap <- eigenvalues_overlap / sum(eigenvalues_overlap) * 100
+
+outlier.pca.overlap.plot <- ggplot(pca_data_overlap, aes(x = PC1, y = PC2, color = Treatment)) +
+  geom_point(size = 2.5, alpha = 0.8) +
+  stat_ellipse() +
+  scale_color_manual(values = col_pal) +
+  labs(
+    title = "PCA of Overlapping LFMM2 & OutFLANK Outlier SNPs",
+    x = paste0("PC1 (", round(pve_overlap[1], 1), "%)"),
+    y = paste0("PC2 (", round(pve_overlap[2], 1), "%)")
+  ) +
+  annotate("text", x = -Inf, y = -Inf,
+           label = paste("PERMANOVA p =", format(p_value_overlap, digits = 2)),
+           hjust = -0.1, vjust = -1, size = 3.5) +
+  theme_classic(base_size = 13) +
+  theme(
+    plot.title = element_text(face = "bold"),
+    legend.title = element_text(face = "bold"),
+    legend.position = "right"
+  )
+
+outlier.pca.overlap.plot
+```
+
+# Figure 2: optional outlier PCA panel
+
+**From:** *Figure 2*. **Why moved:** the panel was off by default (`show.pca <- FALSE`) because
+the union outlier set includes 107 SNPs selected on `Combined_Bin`, so the PCA partly recovers
+the variable they were selected from. The outlier PCA is a supplement figure now. **Needs:**
+`pca_data_combined`, `pve_combined` and `p_value_combined` from the union plot chunk above.
+
+To restore it: add the settings line back to the Figure 2 settings chunk, put the panel chunk
+before *Focal region panels*, and swap the two assemble chunks for the versions below.
+
+Settings line:
+
+```{r}
+show.pca      <- FALSE        # TRUE puts the outlier PCA back in as a panel
+```
+
+Panel:
+
+Ascertainment caveat: the union outlier set includes 107 SNPs that LFMM selected on
+`Combined_Bin`, so a PCA of those loci partly recovers the variable they were selected from,
+and the PERMANOVA inherits the same circularity. This is why the panel is off by default.
+
+```{r}
+# only built when requested, so the figure does not depend on the PCA sections having run
+fig2.pca <- NULL
+if (show.pca) {
+  fig2.pca <- ggplot(pca_data_combined, aes(x = PC1, y = PC2, color = Treatment)) +
+    geom_point(size = 2, alpha = 0.85) +
+    scale_color_manual(values = col_pal) +
+    labs(x = paste0("PC1 (", round(pve_combined[1], 1), "%)"),
+         y = paste0("PC2 (", round(pve_combined[2], 1), "%)")) +
+    annotate("text", x = -Inf, y = -Inf,
+             label = paste("PERMANOVA p =", format(p_value_combined, digits = 2)),
+             hjust = -0.15, vjust = -1, size = 3) +
+    guides(colour = "none") +
+    theme_classic(base_size = 10)
+}
+
+if (preview) fig2.pca
+```
+
+Assemble (original, with the `show.pca` branch):
+
+```{r}
+fig2 <- if (show.pca) {
+  fig2.man / (fig2.pca | fig2.ins) +
+    plot_layout(heights = c(1, 2.6), widths = c(0.62, 1.38), guides = "collect")
+} else {
+  fig2.man / fig2.ins + plot_layout(heights = c(1, 2.4), guides = "collect")
+}
+
+fig2 <- fig2 + plot_annotation(tag_levels = "A") &
+  theme(legend.position = "bottom",
+        plot.tag = element_text(face = "bold", size = 12))
+
+if (preview) fig2
+```
+
+```{r}
+fig.w <- if (show.pca) 7.5 else max(7.5, 1.55 * nrow(focal))
+fig.h <- if (show.pca) 9 else 8
+
+open.png("figures/Figure2.png", width = fig.w, height = fig.h, res = 300)
+print(fig2)
+null <- dev.off()
+```
+
+# Figure 3: pairwise F~ST~ on the original 10 kb grid
+
+**From:** *Figure 3, Pairwise windowed F~ST~*. **Why moved:** Figure 3 uses 5 kb windows. These
+are the untagged 10 kb files that `meadow.win <- 10000` reads; with them in place that setting
+still works. The read-depth check keeps its own 10 kb bins in `Analysis.Rmd`.
+
+```{bash, eval=FALSE}
+source activate ROD_CADO
+mkdir -p ./analysis/FST/pairwise
+cd ./analysis/FST/pairwise
+
+# population files written in the Nucleotide diversity section
+# 10 kb version (files without a size tag); kept so meadow.win <- 10000 still works
+for t in str-con con-rod str-rod; do
+  vcftools --gzvcf ../../raw.vcf/filtered/SNP.TRSdp10g1.FIL.vcf.gz \
+    --weir-fst-pop ../../diversity_statistics/nd/con-con.txt \
+    --weir-fst-pop ../../diversity_statistics/nd/$t.txt \
+    --fst-window-size 10000 --fst-window-step 10000 \
+    --out con-con_vs_$t &
+done
+wait
+```
