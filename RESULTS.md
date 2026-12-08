@@ -4,12 +4,12 @@ Every number and figure the manuscript quotes should come from this page. If the
 manuscript and this page disagree, this page wins. If this page and `Analysis.Rmd`
 disagree, the Rmd wins, so fix this page.
 
-**Last checked:** 2026-12-04, against commit `0c101fc` (full re-knit) and the tracked
+**Last checked:** 2026-12-08, against commit `6e0eb7c` (full re-knit) and the tracked
 outputs in `analysis/` and `data/`.
 
 **Status key**
 - **Verified:** recomputed from a tracked repo file on the date above.
-- **Knit:** printed by `Analysis.Rmd` in the last knit (`Analysis.md`, 2026-12-04).
+- **Knit:** printed by `Analysis.Rmd` in the last knit (`Analysis.md`, 2026-12-08; printed values identical to the 2026-12-04 knit).
 - **Server:** produced on the server and not yet in a committed knit. Nothing on this
   page carries this status after the 2026-12-04 re-knit.
 
@@ -182,22 +182,55 @@ All of section 8 is Knit status (2026-12-04).
 | Enriched GO terms (topGO, Fisher p < 0.05) | 68: 29 BP, 13 CC, 26 MF | `analysis/GO/ROD_OUT_GO_en_sig_gene.csv` | Verified |
 | Genes carrying an enriched term | 48 | same | Verified |
 
-### Per LFMM2 model (added 2026-12-04; `Analysis.Rmd`, last section)
+### Per LFMM2 model (`Analysis.Rmd`, last section)
 
-Gene counts are Verified (recomputed from the tracked loci files and
-`other_files/sorted.ref3.0.gene.bed`). Enriched-term counts are **Pending**: they need
-topGO, so they appear at the next knit in `analysis/GO/LFMM2_per_model_GO_summary.csv`.
+All Knit status (2026-12-08, commit `6e0eb7c`). `run.go()` reproduced the union result
+(`TRUE`) and no ontology was skipped.
 
-| Model | Outlier SNPs | Genes containing an outlier | Genes with a GO annotation | Enriched terms |
-|---|---|---|---|---|
-| CADO | 5 | 5 | 4 | Pending |
-| Disease | 3 | 2 | 2 | Pending |
-| Combined | 107 | 72 | 60 | Pending |
+| Model | Outlier SNPs | Genes containing an outlier | Genes with a GO annotation | Enriched terms (BP / CC / MF) | Genes carrying an enriched term |
+|---|---|---|---|---|---|
+| CADO | 5 | 5 | 4 | 6 (3 / 1 / 2) | 3 |
+| Disease | 3 | 2 | 2 | 4 (2 / 1 / 1) | 1 |
+| Combined | 107 | 72 | 60 | 57 (27 / 9 / 21) | 39 |
 
-- The Discussion draft's "72 candidate genes" (combined) and "7 genes" (single-stressor)
-  match these counts. Its "57" and "10" enriched terms, and "no shared term", are not
-  confirmed until the knit.
-- With 5 and 3 SNPs, the single-stressor enrichments are descriptive.
+- **Models compared:** the two single-stressor models together have 7 genes and 10
+  enriched terms; the Combined model has 72 genes and 57 terms. They share no gene and
+  no enriched term. These match the Discussion draft's opening paragraph.
+- **Descriptive only for the single-stressor models:** their 10 terms come from 4 genes
+  (3 CADO, 1 Disease).
+  - CADO: protein deneddylation, COP9 signalosome assembly and COP9 signalosome
+    (LOC111122847); homophilic cell adhesion via plasma membrane adhesion molecules
+    (LOC111118036); guanyl-nucleotide exchange factor activity and GTPase activator
+    activity (LOC111102361).
+  - Disease: negative regulation of apoptotic process, cysteine-type endopeptidase
+    inhibitor activity involved in apoptotic process, regulation of cell cycle and spindle
+    microtubule, all from LOC111100400.
+- **Union vs per-model:** 56 of the 68 union terms are also enriched in one model. The
+  other 12 are in no model's list: the two IP3 terms, the apoptosis execution-phase
+  peptidase term, isoleucine-tRNA ligase and aminoacylation, U6 snRNP, Lsm1-7-Pat1 complex,
+  TFIID complex, neuron differentiation, nuclear migration, mitotic spindle orientation and
+  nucleoside:sodium symporter. Eleven per-model terms are not in the union list. Quote
+  per-model p-values from the per-model table, not the union table.
+- **Combined-model terms with no Discussion header:** protein dephosphorylation (4 genes),
+  protein phosphatase type 2A complex and protein phosphatase activator activity
+  (LOC111129890); cell-matrix adhesion, basement membrane and extracellular matrix
+  structural constituent.
+- **Regulation of GTPase activity** is enriched in the Combined model (the two chr 8
+  semaphorin receptor genes), although it is not in the union list.
+- **OutFLANK-only genes:** 18 of the 97 union genes contain only OutFLANK outliers. Nine of
+  them carry 13 of the 68 union terms, 10 of which no LFMM2-model gene carries. Those
+  include the IP3-gated calcium-release terms and the apoptosis execution-phase peptidase
+  term, so those terms cannot be assigned to a treatment model.
+- **chr 8 peaks:** both peak SNPs are Combined-model outliers and OutFLANK outliers.
+  60,756,955 lies in LOC111108439, which carries the semaphorin receptor terms.
+  62,714,735 lies in LOC111108426 (DOCK3-like), which carries no enriched term.
+- **Files:** `analysis/GO/ROD_LFMM2_per_model_GO_en_sig_gene.csv` (each model's own
+  terms), `LFMM2_per_model_genes.csv`, `LFMM2_per_model_GO_summary.csv` and
+  `figures/GO_enrichment_per_model_plot.png` (commit `2e219ae`).
+- **Plot limits:** `ylim(1, 7.25)` drops 2 rows from the overlap GO plot, 2 from the
+  comparison plot and 1 from the per-model plot (COP9 signalosome assembly, the CADO
+  model's most significant term). The union plot drops none. These are the plots from the
+  2026-12-08 knit; the Rmd has since been changed so the next knit drops nothing.
 
 **Do not use "144 genes / 110 GO terms (47/15/48)".** Those numbers predate the
 corrected LFMM run.
@@ -235,8 +268,10 @@ SharePoint.
       `analysis/FST/pairwise/*.csv` to the repo.
 - [ ] Confirm 14,630,885 is the biallelic filtered SNP count, and print the
       combined-model GIF in the knit (still quoted from the Outline as 1.41).
-- [ ] Knit the streamlined `Analysis.Rmd` (per-model GO added; six blocks moved to
-      `Archive.Rmd`) and fill in the per-model GO term counts in section 9.
+- [x] Knit the streamlined `Analysis.Rmd` with per-model GO (2026-12-08, commit `6e0eb7c`).
+- [x] Per-model GO outputs added to the repo (commit `2e219ae`).
+- [ ] Re-knit for the GO plots: `Analysis.Rmd` now plots -log10(p) with no upper limit
+      (changed 2026-12-08, not yet knit). No number changes.
 - [ ] Add the pairwise log-rank tests to the Mortality chunk.
 - [ ] Add the LFMM QQ plot.
 - [ ] Check the Figure 2 gene names against NCBI.
