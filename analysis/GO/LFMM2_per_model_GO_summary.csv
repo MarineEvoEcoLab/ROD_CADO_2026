@@ -1,0 +1,4 @@
+"model","snps","genes","genes.with.GO","terms","BP","CC","MF","genes.in.terms"
+"CADO",5,5,4,6,3,1,2,3
+"Disease",3,2,2,4,2,1,1,1
+"Combined",107,72,60,57,27,9,21,39
