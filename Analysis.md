@@ -3138,17 +3138,20 @@ write.csv(merged_out_genes, "analysis/GO/ROD_OUT_GO_en_sig_gene.csv")
 
 ### Plot GO enrichment
 
+In every GO plot the y-axis is -log<sub>10</sub> of the Fisher p-value,
+so the dashed line marks p = 0.01 and the solid line p = 0.001. The axis
+has no upper limit, so no term is dropped.
+
 ``` r
-GO_plot <- ggplot(merged_out_genes, aes(x = Term, y = -log(Fisher), size = prop.sig.genes, fill = -log(Fisher))) +
-  expand_limits(y = 1.5) +
-  ylim(1, 7.25) +
+GO_plot <- ggplot(merged_out_genes, aes(x = Term, y = -log10(Fisher), size = prop.sig.genes, fill = -log10(Fisher))) +
+  expand_limits(y = c(1, 3)) +
   geom_hline(yintercept = -log10(0.01), linetype = "longdash", colour = "black", linewidth = .6) +
   geom_hline(yintercept = -log10(0.001), linetype = "solid", colour = "black", linewidth = .6) +
   geom_point(shape = 21) + 
   scale_size(range = c(2, 12)) + 
   scale_fill_continuous(low = "#1AD3D1FF", high = "#4686FBFF") +
   xlab('') + 
-  ylab('Enrichment score') +
+  ylab('Enrichment score (-log10 p)') +
   theme_bw() +
   facet_grid(vars(ontology), scales = "free", space = "free_y") +
   coord_flip()
@@ -3496,25 +3499,21 @@ write.csv(merged_overlap_genes, "analysis/GO/ROD_OVERLAP_GO_en_sig_gene.csv")
 ### Plot GO enrichment — overlapping outliers only
 
 ``` r
-GO_plot_overlap <- ggplot(merged_overlap_genes, aes(x = Term, y = -log(Fisher), size = prop.sig.genes, fill = -log(Fisher))) +
-  expand_limits(y = 1.5) +
-  ylim(1, 7.25) +
+GO_plot_overlap <- ggplot(merged_overlap_genes, aes(x = Term, y = -log10(Fisher), size = prop.sig.genes, fill = -log10(Fisher))) +
+  expand_limits(y = c(1, 3)) +
   geom_hline(yintercept = -log10(0.01), linetype = "longdash", colour = "black", linewidth = .6) +
   geom_hline(yintercept = -log10(0.001), linetype = "solid", colour = "black", linewidth = .6) +
   geom_point(shape = 21) +
   scale_size(range = c(2, 12)) +
   scale_fill_continuous(low = "#1AD3D1FF", high = "#4686FBFF") +
   xlab('') +
-  ylab('Enrichment score') +
+  ylab('Enrichment score (-log10 p)') +
   theme_bw() +
   facet_grid(vars(ontology), scales = "free", space = "free_y") +
   coord_flip()
 
 GO_plot_overlap
 ```
-
-    ## Warning: Removed 2 rows containing missing values or values outside the scale range
-    ## (`geom_point()`).
 
 ![](Analysis_files/figure-gfm/unnamed-chunk-150-1.png)<!-- -->
 
@@ -3526,12 +3525,6 @@ png(filename = "figures/GO_enrichment_overlap_plot.png",
     res = 200,
     bg = "transparent")
 print(GO_plot_overlap)
-```
-
-    ## Warning: Removed 2 rows containing missing values or values outside the scale range
-    ## (`geom_point()`).
-
-``` r
 dev.off()
 ```
 
@@ -3551,16 +3544,15 @@ GO_comparison <- bind_rows(merged_out_genes, merged_overlap_genes)
 ```
 
 ``` r
-GO_comparison_plot <- ggplot(GO_comparison, aes(x = Term, y = -log(Fisher), size = prop.sig.genes, fill = -log(Fisher))) +
-  expand_limits(y = 1.5) +
-  ylim(1, 7.25) +
+GO_comparison_plot <- ggplot(GO_comparison, aes(x = Term, y = -log10(Fisher), size = prop.sig.genes, fill = -log10(Fisher))) +
+  expand_limits(y = c(1, 3)) +
   geom_hline(yintercept = -log10(0.01), linetype = "longdash", colour = "black", linewidth = .6) +
   geom_hline(yintercept = -log10(0.001), linetype = "solid", colour = "black", linewidth = .6) +
   geom_point(shape = 21) +
   scale_size(range = c(2, 12)) +
   scale_fill_continuous(low = "#1AD3D1FF", high = "#4686FBFF") +
   xlab('') +
-  ylab('Enrichment score') +
+  ylab('Enrichment score (-log10 p)') +
   theme_bw() +
   facet_grid(vars(ontology, outlier_set), scales = "free", space = "free_y") +
   coord_flip() +
@@ -3568,9 +3560,6 @@ GO_comparison_plot <- ggplot(GO_comparison, aes(x = Term, y = -log(Fisher), size
 
 GO_comparison_plot
 ```
-
-    ## Warning: Removed 2 rows containing missing values or values outside the scale range
-    ## (`geom_point()`).
 
 ![](Analysis_files/figure-gfm/unnamed-chunk-153-1.png)<!-- -->
 
@@ -3582,12 +3571,6 @@ png(filename = "figures/GO_enrichment_comparison_plot.png",
     res = 200,
     bg = "transparent")
 print(GO_comparison_plot)
-```
-
-    ## Warning: Removed 2 rows containing missing values or values outside the scale range
-    ## (`geom_point()`).
-
-``` r
 dev.off()
 ```
 
@@ -4455,16 +4438,15 @@ model.
 if (!is.null(go.model.all)) {
   go.model.all$model <- factor(go.model.all$model, levels = names(go.models))
 
-  GO_model_plot <- ggplot(go.model.all, aes(x = Term, y = -log(Fisher), size = prop.sig.genes, fill = -log(Fisher))) +
-    expand_limits(y = 1.5) +
-    ylim(1, 7.25) +
+  GO_model_plot <- ggplot(go.model.all, aes(x = Term, y = -log10(Fisher), size = prop.sig.genes, fill = -log10(Fisher))) +
+    expand_limits(y = c(1, 3)) +
     geom_hline(yintercept = -log10(0.01), linetype = "longdash", colour = "black", linewidth = .6) +
     geom_hline(yintercept = -log10(0.001), linetype = "solid", colour = "black", linewidth = .6) +
     geom_point(shape = 21) +
     scale_size(range = c(2, 12)) +
     scale_fill_continuous(low = "#1AD3D1FF", high = "#4686FBFF") +
     xlab('') +
-    ylab('Enrichment score') +
+    ylab('Enrichment score (-log10 p)') +
     theme_bw() +
     facet_grid(vars(ontology, model), scales = "free", space = "free_y") +
     coord_flip() +
@@ -4480,9 +4462,6 @@ if (!is.null(go.model.all)) {
   dev.off()
 }
 ```
-
-    ## Warning: Removed 1 row containing missing values or values outside the scale range
-    ## (`geom_point()`).
 
     ## png 
     ##   2
