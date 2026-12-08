@@ -7,6 +7,9 @@ This scripts assumes the directory structure of the github repository
 and that all demultiplexed sequencing reads are in the `./analysis`
 directory
 
+Analyses that are no longer part of the pipeline are kept, unevaluated,
+in `Archive.Rmd`.
+
 ``` r
 library(OutFLANK)
 ```
@@ -990,15 +993,13 @@ cat ./results/outliers_lfmm2_CB.loci.txt ./results/outliers_lfmm2_CADO_098.loci.
 awk '{print $1 "\t" $2-1 "\t" $2}' ./results/all_lfmm2_outliers | bedtools sort -i - > ./results/outliers_lfmm2.bed
 ```
 
-### Create outlier VCF for validation
+### Index the filtered VCF
 
 ``` bash
 source activate ROD_CADO
 cd ./analysis/outlier_detection
 
 bcftools index --threads 20 ../raw.vcf/filtered/SNP.TRSdp10g1.FIL.vcf.gz
-
-bcftools view --threads 20 -R ./results/outliers_lfmm2_CB.loci.txt ../raw.vcf/filtered/SNP.TRSdp10g1.FIL.vcf.gz -O b -o outliers_lfmm2_CB.recode.vcf
 ```
 
 # FST and OutFLANK
@@ -1037,44 +1038,20 @@ if (file.exists(svd_file)) {
 stopifnot(length(attr(obj.svd, "subset")) > 0)
 ```
 
-``` r
-write(paste(CHR[attr(obj.svd, "subset")],
-            POS[attr(obj.svd, "subset")], sep='\t'),
-      "./analysis/FST/ThinnedSNPs.maskedPCs.txt")
-```
-
 ``` bash
 source activate ROD_CADO
 cd ./analysis/FST
-rm -f random.50k.snps
-
-cut -f1 ThinnedSNPs.maskedPCs.txt| uniq | parallel "grep {} ThinnedSNPs.maskedPCs.txt | shuf  2>/dev/null | shuf 2>/dev/null | shuf 2>/dev/null| head -5000" >> random.50k.snps
-```
-
-``` bash
-source activate ROD_CADO
-cd ./analysis/FST
-
-plink2 --bfile ../raw.vcf/filtered/TRSdp10g1.FIL --make-bed --allow-extra-chr --extract bed0 <(mawk '{print $1"\t"$2-1"\t"$2}' random.50k.snps ) --out random50k
 
 mawk 'NR==1{print "IND\tPOP"};NR >0 {print $0}' ../popmap > popmap.txt
 ```
 
 ``` r
-rds.random <- snp_readBed("./analysis/FST/random50k.bed", backingfile = tempfile())
 popmap <- read.table("./analysis/FST/popmap.txt", header=TRUE)
 popmap$TREAT <- c(rep("CONCON",20),rep("STRCON",20),rep("CONROD",20),rep("STRROD",20))
-
-random <- snp_attach(rds.random)
-G.r <- random$genotypes
-CHR.r <- random$map$chromosome
-POS.r <- random$map$physical.pos
 ```
 
 ``` r
 my_fst <- MakeDiploidFSTMat(G[], locusNames = paste0(CHR,"_", POS), popNames = popmap$TREAT)
-
-my_fst.r <- MakeDiploidFSTMat(G.r[], locusNames = paste0(CHR.r,"_", POS.r), popNames = popmap$TREAT)
 ```
 
 ``` r
@@ -1093,13 +1070,13 @@ OutFLANKResultsPlotter(out_trim, withOutliers = TRUE,
                          FALSE, RightZoomFraction = 0.05, titletext = NULL)
 ```
 
-![](Analysis_files/figure-gfm/unnamed-chunk-66-1.png)<!-- -->
+![](Analysis_files/figure-gfm/unnamed-chunk-64-1.png)<!-- -->
 
 ``` r
 hist(out_trim$results$pvaluesRightTail)
 ```
 
-![](Analysis_files/figure-gfm/unnamed-chunk-66-2.png)<!-- -->
+![](Analysis_files/figure-gfm/unnamed-chunk-64-2.png)<!-- -->
 
 ``` r
 qthres <- 0.1
@@ -1111,7 +1088,7 @@ P1 <- P1[order(as.numeric(rownames(P1))),,drop=FALSE]
 hist(P1$pvaluesRightTail)
 ```
 
-![](Analysis_files/figure-gfm/unnamed-chunk-66-3.png)<!-- -->
+![](Analysis_files/figure-gfm/unnamed-chunk-64-3.png)<!-- -->
 
 ``` r
 plot.df<- setNames(data.frame(matrix(ncol = 8, nrow = length(P1$LocusName))), c("CHR", "CHRR", "BP", "SNP", "P", "F", "Q", "Outlier"))
@@ -1133,12 +1110,6 @@ withr::with_options(c(scipen = 10), write(paste(plot.df$CHRR,plot.df$BP-1,plot.d
 ``` bash
 source activate ROD_CADO
 cd ./analysis/FST
-bedtools intersect -b <(sort -k 1,1 -k2,2n FST_Outflank.bed) -a <(sort -k 1,1 -k2,2n ../diversity_statistics/het/10kb.bed) -wa -wb -sorted  |bedtools merge -d -1 -c 7,8 -o mean,distinct | mawk 'BEGIN {print "CHROM\tBIN_START\tBIN_END\tWEIGHTED_FST\tOUTLIER"} { if ($0 ~ /TRUE/) {print $1 "\t" $2 "\t" $3 "\t" $4 "\tTRUE"} else {print $0}}' > OF_fst.10kb.bed
-
-cat <(echo -e "CHROM\tBIN_START\tBIN_END\tWEIGHTED_FST\tOUTLIER") OF_fst.10kb.bed <(grep TRUE FST_Outflank.bed) > OF_fst.10kb.txt
-
-
-
 cat <(echo -e "CHROM\tBIN_START\tBIN_END\tWEIGHTED_FST\tOUTLIER") FST_Outflank.bed > outlier_fst.txt
 ```
 
@@ -1301,41 +1272,6 @@ print(permanova_result_lfmm_all)
     ## ---
     ## Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
 
-``` r
-pca_data_lfmm_all <- data.frame(
-  PC1 = pc_scores_lfmm_all[,1],
-  PC2 = pc_scores_lfmm_all[,2],
-  Treatment = factor(poplist.names, levels = c("CONCON", "STRCON", "CONROD", "STRROD"))
-)
-
-p_value_lfmm_all <- permanova_result_lfmm_all$`Pr(>F)`[1]
-eigenvalues_lfmm_all <- eigen(cov(pca_data_lfmm_all[, c("PC1", "PC2")]))$values
-pve_lfmm_all <- eigenvalues_lfmm_all / sum(eigenvalues_lfmm_all) * 100
-
-outlier.pca.lfmm.all.plot <- ggplot(pca_data_lfmm_all, aes(x = PC1, y = PC2, color = Treatment)) +
-  geom_point(size = 2.5, alpha = 0.8) +
-  stat_ellipse() +
-  scale_color_manual(values = col_pal) +
-  labs(
-    title = "PCA of All LFMM2 Outlier SNPs",
-    x = paste0("PC1 (", round(pve_lfmm_all[1], 1), "%)"),
-    y = paste0("PC2 (", round(pve_lfmm_all[2], 1), "%)")
-  ) +
-  annotate("text", x = -Inf, y = -Inf,
-           label = paste("PERMANOVA p =", format(p_value_lfmm_all, digits = 2)),
-           hjust = -0.1, vjust = -1, size = 3.5) +
-  theme_classic(base_size = 13) +
-  theme(
-    plot.title = element_text(face = "bold"),
-    legend.title = element_text(face = "bold"),
-    legend.position = "right"
-  )
-
-outlier.pca.lfmm.all.plot
-```
-
-![](Analysis_files/figure-gfm/unnamed-chunk-78-1.png)<!-- -->
-
 ## Validate OutFLANK outliers with PCA and PERMANOVA
 
 ### Create VCF for OutFLANK outliers
@@ -1397,41 +1333,6 @@ print(permanova_result_outflank)
     ## Total    79  13305.1 1.00000                  
     ## ---
     ## Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
-
-``` r
-pca_data_outflank <- data.frame(
-  PC1 = pc_scores_outflank[,1],
-  PC2 = pc_scores_outflank[,2],
-  Treatment = factor(poplist.names, levels = c("CONCON", "STRCON", "CONROD", "STRROD"))
-)
-
-p_value_outflank <- permanova_result_outflank$`Pr(>F)`[1]
-eigenvalues_outflank <- eigen(cov(pca_data_outflank[, c("PC1", "PC2")]))$values
-pve_outflank <- eigenvalues_outflank / sum(eigenvalues_outflank) * 100
-
-outlier.pca.outflank.plot <- ggplot(pca_data_outflank, aes(x = PC1, y = PC2, color = Treatment)) +
-  geom_point(size = 2.5, alpha = 0.8) +
-  stat_ellipse() +
-  scale_color_manual(values = col_pal) +
-  labs(
-    title = "PCA of OutFLANK Outlier SNPs",
-    x = paste0("PC1 (", round(pve_outflank[1], 1), "%)"),
-    y = paste0("PC2 (", round(pve_outflank[2], 1), "%)")
-  ) +
-  annotate("text", x = -Inf, y = -Inf,
-           label = paste("PERMANOVA p =", format(p_value_outflank, digits = 2)),
-           hjust = -0.1, vjust = -1, size = 3.5) +
-  theme_classic(base_size = 13) +
-  theme(
-    plot.title = element_text(face = "bold"),
-    legend.title = element_text(face = "bold"),
-    legend.position = "right"
-  )
-
-outlier.pca.outflank.plot
-```
-
-![](Analysis_files/figure-gfm/unnamed-chunk-83-1.png)<!-- -->
 
 ## PCA of combined LFMM2 and OutFLANK outliers
 
@@ -1497,41 +1398,6 @@ print(permanova_result_combined)
     ## Total    79  15089.8 1.00000                  
     ## ---
     ## Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
-
-``` r
-pca_data_combined <- data.frame(
-  PC1 = pc_scores_combined[,1],
-  PC2 = pc_scores_combined[,2],
-  Treatment = factor(poplist.names, levels = c("CONCON", "STRCON", "CONROD", "STRROD"))
-)
-
-p_value_combined <- permanova_result_combined$`Pr(>F)`[1]
-eigenvalues_combined <- eigen(cov(pca_data_combined[, c("PC1", "PC2")]))$values
-pve_combined <- eigenvalues_combined / sum(eigenvalues_combined) * 100
-
-outlier.pca.combined.plot <- ggplot(pca_data_combined, aes(x = PC1, y = PC2, color = Treatment)) +
-  geom_point(size = 2.5, alpha = 0.8) +
-  stat_ellipse() +
-  scale_color_manual(values = col_pal) +
-  labs(
-    title = "PCA of Combined LFMM2 + OutFLANK Outlier SNPs",
-    x = paste0("PC1 (", round(pve_combined[1], 1), "%)"),
-    y = paste0("PC2 (", round(pve_combined[2], 1), "%)")
-  ) +
-  annotate("text", x = -Inf, y = -Inf,
-           label = paste("PERMANOVA p =", format(p_value_combined, digits = 2)),
-           hjust = -0.1, vjust = -1, size = 3.5) +
-  theme_classic(base_size = 13) +
-  theme(
-    plot.title = element_text(face = "bold"),
-    legend.title = element_text(face = "bold"),
-    legend.position = "right"
-  )
-
-outlier.pca.combined.plot
-```
-
-![](Analysis_files/figure-gfm/unnamed-chunk-88-1.png)<!-- -->
 
 ## PCA of overlapping LFMM2 and OutFLANK outlier loci
 
@@ -1600,46 +1466,13 @@ print(permanova_result_overlap)
     ## ---
     ## Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
 
-``` r
-pca_data_overlap <- data.frame(
-  PC1 = pc_scores_overlap[,1],
-  PC2 = pc_scores_overlap[,2],
-  Treatment = factor(poplist.names, levels = c("CONCON", "STRCON", "CONROD", "STRROD"))
-)
-
-p_value_overlap <- permanova_result_overlap$`Pr(>F)`[1]
-eigenvalues_overlap <- eigen(cov(pca_data_overlap[, c("PC1", "PC2")]))$values
-pve_overlap <- eigenvalues_overlap / sum(eigenvalues_overlap) * 100
-
-outlier.pca.overlap.plot <- ggplot(pca_data_overlap, aes(x = PC1, y = PC2, color = Treatment)) +
-  geom_point(size = 2.5, alpha = 0.8) +
-  stat_ellipse() +
-  scale_color_manual(values = col_pal) +
-  labs(
-    title = "PCA of Overlapping LFMM2 & OutFLANK Outlier SNPs",
-    x = paste0("PC1 (", round(pve_overlap[1], 1), "%)"),
-    y = paste0("PC2 (", round(pve_overlap[2], 1), "%)")
-  ) +
-  annotate("text", x = -Inf, y = -Inf,
-           label = paste("PERMANOVA p =", format(p_value_overlap, digits = 2)),
-           hjust = -0.1, vjust = -1, size = 3.5) +
-  theme_classic(base_size = 13) +
-  theme(
-    plot.title = element_text(face = "bold"),
-    legend.title = element_text(face = "bold"),
-    legend.position = "right"
-  )
-
-outlier.pca.overlap.plot
-```
-
-![](Analysis_files/figure-gfm/unnamed-chunk-93-1.png)<!-- --> \# Figure
-2 — Genome-wide LFMM association and focal outlier regions
+# Figure 2 — Genome-wide LFMM association and focal outlier regions
 
 Panel A is the genome-wide LFMM Manhattan; panel B is a grid of focal
 outlier regions showing the per-SNP association signal, π, observed
-heterozygosity and Tajima’s *D* by treatment. The outlier PCA is
-optional (`show.pca`).
+heterozygosity and Tajima’s *D* by treatment. The PCA of outlier loci is
+a supplement figure (see *Supplement: PCA of outlier loci*); the
+optional PCA panel this figure once carried is in `Archive.Rmd`.
 
 Focal loci can be chosen two ways (`focal.by`):
 
@@ -1664,9 +1497,7 @@ The genome-wide 10 kb bins used elsewhere are far too coarse at this
 scale.
 
 Depends on objects built above: the LFMM fits (`oys_rod_CB.pv`,
-`adj.pv_rod_CADO`, `adj.pv_rod_DIS` and their q-values), and — only when
-`show.pca = TRUE` — `pca_data_combined`, `pve_combined`,
-`p_value_combined`.
+`adj.pv_rod_CADO`, `adj.pv_rod_DIS` and their q-values).
 
 ## Settings
 
@@ -1683,7 +1514,6 @@ genic.only    <- FALSE        # TRUE skips SNPs with no overlapping gene (pvalue
 flank         <- 12000        # bp either side of the focal SNP
 binsize       <- 500          # bp, for the focal-region diversity tracks
 smooth.bins   <- 8            # centred rolling mean over this many bins; 1 = raw
-show.pca      <- FALSE        # TRUE puts the outlier PCA back in as a panel
 ins.top       <- "FST"       # top row of the focal panels: "LFMM" or "FST"
 strip.theme   <- NA           # show the GO theme on the panel strip; NA = always (3-row label)
 
@@ -2091,32 +1921,6 @@ fig2.man <- ggplot(man.plot, aes(x = BPcum, y = LOGP)) +
 if (preview) fig2.man
 ```
 
-## Optional PCA panel
-
-Ascertainment caveat: the union outlier set includes 107 SNPs that LFMM
-selected on `Combined_Bin`, so a PCA of those loci partly recovers the
-variable they were selected from, and the PERMANOVA inherits the same
-circularity. This is why the panel is off by default.
-
-``` r
-# only built when requested, so the figure does not depend on the PCA sections having run
-fig2.pca <- NULL
-if (show.pca) {
-  fig2.pca <- ggplot(pca_data_combined, aes(x = PC1, y = PC2, color = Treatment)) +
-    geom_point(size = 2, alpha = 0.85) +
-    scale_color_manual(values = col_pal) +
-    labs(x = paste0("PC1 (", round(pve_combined[1], 1), "%)"),
-         y = paste0("PC2 (", round(pve_combined[2], 1), "%)")) +
-    annotate("text", x = -Inf, y = -Inf,
-             label = paste("PERMANOVA p =", format(p_value_combined, digits = 2)),
-             hjust = -0.15, vjust = -1, size = 3) +
-    guides(colour = "none") +
-    theme_classic(base_size = 10)
-}
-
-if (preview) fig2.pca
-```
-
 ## Focal region panels
 
 ``` r
@@ -2219,12 +2023,7 @@ if (preview) fig2.ins
 ## Assemble
 
 ``` r
-fig2 <- if (show.pca) {
-  fig2.man / (fig2.pca | fig2.ins) +
-    plot_layout(heights = c(1, 2.6), widths = c(0.62, 1.38), guides = "collect")
-} else {
-  fig2.man / fig2.ins + plot_layout(heights = c(1, 2.4), guides = "collect")
-}
+fig2 <- fig2.man / fig2.ins + plot_layout(heights = c(1, 2.4), guides = "collect")
 
 fig2 <- fig2 + plot_annotation(tag_levels = "A") &
   theme(legend.position = "bottom",
@@ -2234,8 +2033,8 @@ if (preview) fig2
 ```
 
 ``` r
-fig.w <- if (show.pca) 7.5 else max(7.5, 1.55 * nrow(focal))
-fig.h <- if (show.pca) 9 else 8
+fig.w <- max(7.5, 1.55 * nrow(focal))
+fig.h <- 8
 
 open.png("figures/Figure2.png", width = fig.w, height = fig.h, res = 300)
 print(fig2)
@@ -2265,8 +2064,9 @@ Differences from the tutorial, and why:
   windows, 5 kb step). F<sub>ST</sub>, π and H<sub>o</sub> are
   recomputed on this grid in the chunk below, so the three statistics
   share one grid. The genome-wide 10 kb π / H<sub>o</sub> / Tajima’s *D*
-  windows used elsewhere are untouched. Set `meadow.win <- 10000` (and
-  `W=10000` in the bash chunk) to get the 10 kb version back.
+  windows used elsewhere are untouched. The original 10 kb grid is in
+  `Archive.Rmd`; with its output files in place, `meadow.win <- 10000`
+  still works.
 - **F<sub>ST</sub> from VCFtools**, not pixy. pixy needs an all-sites
   VCF; F<sub>ST</sub> is computed from variant sites either way, and
   this keeps it on the same filtered VCF as everything else.
@@ -2279,23 +2079,6 @@ that contain one of those outliers are ringed (`meadow.mark.tests`) so
 the two can be compared directly.
 
 ## Pairwise windowed F<sub>ST</sub>
-
-``` bash
-source activate ROD_CADO
-mkdir -p ./analysis/FST/pairwise
-cd ./analysis/FST/pairwise
-
-# population files written in the Nucleotide diversity section
-# 10 kb version (files without a size tag); kept so meadow.win <- 10000 still works
-for t in str-con con-rod str-rod; do
-  vcftools --gzvcf ../../raw.vcf/filtered/SNP.TRSdp10g1.FIL.vcf.gz \
-    --weir-fst-pop ../../diversity_statistics/nd/con-con.txt \
-    --weir-fst-pop ../../diversity_statistics/nd/$t.txt \
-    --fst-window-size 10000 --fst-window-step 10000 \
-    --out con-con_vs_$t &
-done
-wait
-```
 
 ### Meadow grid at 5 kb: F<sub>ST</sub>, π and H<sub>o</sub>
 
@@ -2359,7 +2142,7 @@ meadow.ref        <- "CONCON"  # denominator of every comparison
 meadow.q          <- 0.01      # tail used for both the FST and the ratio cut-offs
 meadow.min.snps   <- 10        # drop windows with fewer variant sites before any cut-off
 meadow.mark.tests <- TRUE      # ring windows that contain an LFMM2 / OutFLANK outlier
-meadow.win        <- 5000      # bp; must match W in the 5 kb bash chunk (10000 = original grid)
+meadow.win        <- 5000      # bp; must match W in the 5 kb bash chunk (10000 = original grid, see Archive.Rmd)
 meadow.tag        <- if (meadow.win == 10000) "" else paste0(".", meadow.win / 1000, "kb")
 ```
 
@@ -2909,9 +2692,10 @@ PERMANOVA objects from the *Validate … with PCA and PERMANOVA* sections
 above; nothing is recomputed.
 
 Axis % here is PC eigenvalue / total inertia (`$eig`). The single-set
-plots above divide by PC1 + PC2 only, which overstates both axes. These
-loci were selected for treatment association, so separation is expected:
-the legend should call the PERMANOVA descriptive.
+plots this figure replaced (now in `Archive.Rmd`) divided by PC1 + PC2
+only, which overstated both axes. These loci were selected for treatment
+association, so separation is expected: the legend should call the
+PERMANOVA descriptive.
 
 ``` r
 pca.sets <- list(
@@ -2949,7 +2733,7 @@ invisible(dev.off())
 fig.s.pca
 ```
 
-![](Analysis_files/figure-gfm/unnamed-chunk-118-1.png)<!-- -->
+![](Analysis_files/figure-gfm/unnamed-chunk-110-1.png)<!-- -->
 
 # Gene Ontology Enrichment Analysis — Combined Outliers (LFMM2 ∪ OutFLANK)
 
@@ -3372,7 +3156,7 @@ GO_plot <- ggplot(merged_out_genes, aes(x = Term, y = -log(Fisher), size = prop.
 GO_plot
 ```
 
-![](Analysis_files/figure-gfm/unnamed-chunk-145-1.png)<!-- -->
+![](Analysis_files/figure-gfm/unnamed-chunk-137-1.png)<!-- -->
 
 ``` r
 png(filename = "figures/GO_enrichment_plot.png",
@@ -3732,7 +3516,7 @@ GO_plot_overlap
     ## Warning: Removed 2 rows containing missing values or values outside the scale range
     ## (`geom_point()`).
 
-![](Analysis_files/figure-gfm/unnamed-chunk-158-1.png)<!-- -->
+![](Analysis_files/figure-gfm/unnamed-chunk-150-1.png)<!-- -->
 
 ``` r
 png(filename = "figures/GO_enrichment_overlap_plot.png",
@@ -3788,7 +3572,7 @@ GO_comparison_plot
     ## Warning: Removed 2 rows containing missing values or values outside the scale range
     ## (`geom_point()`).
 
-![](Analysis_files/figure-gfm/unnamed-chunk-161-1.png)<!-- -->
+![](Analysis_files/figure-gfm/unnamed-chunk-153-1.png)<!-- -->
 
 ``` r
 png(filename = "figures/GO_enrichment_comparison_plot.png",
@@ -3806,6 +3590,899 @@ print(GO_comparison_plot)
 ``` r
 dev.off()
 ```
+
+    ## png 
+    ##   2
+
+# Gene Ontology Enrichment Analysis — per LFMM2 model
+
+The union analysis above pools every outlier. This section runs the same
+enrichment once per LFMM2 model (CADO, Disease, Combined), so the
+Discussion can say what each model selected and whether the models share
+any term.
+
+Everything matches the union analysis: a SNP is assigned to a gene when
+it falls inside the gene’s interval in `sorted.ref3.0.gene.bed`; only
+`LOC` genes with a GO annotation enter the test; the gene universe, the
+`weight01` algorithm, Fisher’s exact test and the p \< 0.05 cut-off are
+unchanged. The gene assignment is done in R here, so there is no extra
+bash step. The rule was checked against the tracked union files: it
+returns the 97 genes in `Sig.gene.ROD.CADO.LOC` and the 80 of them that
+carry a GO annotation.
+
+Read the single-stressor results as descriptive. The CADO model has 5
+outlier SNPs and the Disease model 3, so each enrichment rests on a
+handful of genes, and a term annotated to one of them will often pass p
+\< 0.05.
+
+Depends on `all_genes`, `all_gene2go`, `cand_genes`, `gene2go_topgo`,
+`topDiffGenes` and `merged_out_genes` from the union GO section.
+
+## Assign outlier SNPs to genes, per model
+
+``` r
+go.models <- c(CADO     = "analysis/outlier_detection/results/outliers_lfmm2_CADO_098.loci.txt",
+               Disease  = "analysis/outlier_detection/results/outliers_lfmm2_DIS_098.loci.txt",
+               Combined = "analysis/outlier_detection/results/outliers_lfmm2_CB.loci.txt")
+
+go.gene.bed <- fread("./other_files/sorted.ref3.0.gene.bed", header = FALSE, sep = "\t",
+                     select = c(1, 2, 3, 10), col.names = c("CHROM", "GSTART", "GEND", "ATTR"))
+go.gene.bed[, GENE := str_match(ATTR, "gene=([^;]+)")[, 2]]
+go.gene.bed <- go.gene.bed[grepl("^LOC", GENE)]
+
+# Same overlap rule as `bedtools intersect` on a 1-bp SNP interval: GSTART < POS <= GEND.
+snp.genes <- function(loci.file) {
+  loci <- fread(loci.file, header = FALSE, col.names = c("SNP.CHROM", "SNP.POS"))
+  hits <- unlist(lapply(seq_len(nrow(loci)), function(i) {
+    chr.i <- loci$SNP.CHROM[i]
+    pos.i <- loci$SNP.POS[i]
+    go.gene.bed[CHROM == chr.i & GSTART < pos.i & GEND >= pos.i, GENE]
+  }))
+  sort(unique(as.character(hits)))
+}
+
+go.model.snps  <- sapply(go.models, function(f) nrow(fread(f, header = FALSE)))
+go.model.genes <- lapply(go.models, snp.genes)
+
+go.model.gene.tab <- rbindlist(lapply(names(go.model.genes), function(m) {
+  d <- data.table(gene_name = go.model.genes[[m]])
+  d[, `:=`(model = m, has.GO = gene_name %in% all_genes)]
+  d
+}))
+setcolorder(go.model.gene.tab, c("model", "gene_name", "has.GO"))
+fwrite(go.model.gene.tab, "analysis/GO/LFMM2_per_model_genes.csv")
+```
+
+## Enrichment per model
+
+`run.go()` repeats the union analysis for any set of candidate genes:
+one topGO run per ontology, the same significance filter, and the same
+gene-by-term output table. An ontology that cannot be tested (for
+example, no candidate gene annotated in it) is skipped with a message
+instead of stopping the knit.
+
+``` r
+go.ontologies <- c(BP = "Biological Processes", CC = "Cellular Components",
+                   MF = "Molecular Functions")
+
+run.go <- function(cand, label) {
+  cand <- intersect(cand, all_genes)          # only genes with a GO annotation can be tested
+  if (length(cand) == 0) return(NULL)
+  gene.list <- factor(as.integer(all_genes %in% cand), levels = c(0, 1))
+  names(gene.list) <- all_genes
+
+  cand.go <- all_gene2go[all_gene2go$gene_name %in% cand, ] %>%
+    separate_rows(GeneOntologyIDs, sep = ";")
+  cand.go$GeneOntologyIDs <- trimws(cand.go$GeneOntologyIDs)
+
+  res <- lapply(names(go.ontologies), function(ont) {
+    tryCatch({
+      go.data <- new("topGOdata", ontology = ont, gene2GO = gene2go_topgo, allGenes = gene.list,
+                     annot = annFUN.gene2GO, geneSel = topDiffGenes)
+      go.test <- runTest(go.data, algorithm = "weight01", statistic = "fisher")
+      en <- GenTable(go.data, Fisher = go.test, orderBy = "Fisher", topNodes = 100, numChar = 100)
+      en$Fisher <- as.numeric(en$Fisher)
+      en <- en[en$Fisher < 0.05, ]
+      en$GO.ID <- trimws(en$GO.ID)
+      out <- cand.go %>%
+        left_join(en, by = c("GeneOntologyIDs" = "GO.ID")) %>%
+        na.omit()
+      out <- as.data.frame(out)
+      out$ontology <- rep(go.ontologies[[ont]], nrow(out))
+      out
+    }, error = function(e) {
+      message("GO skipped for ", label, " / ", ont, ": ", conditionMessage(e))
+      NULL
+    })
+  })
+
+  res <- do.call(rbind, res)
+  if (is.null(res) || nrow(res) == 0) return(NULL)
+  res$prop.sig.genes <- res$Significant / res$Annotated
+  res <- unique(res)
+  res$model <- rep(label, nrow(res))
+  res
+}
+```
+
+``` r
+go.model.res <- lapply(names(go.models), function(m) run.go(go.model.genes[[m]], m))
+```
+
+    ## 
+    ## Building most specific GOs .....
+
+    ##  ( 2574 GO terms found. )
+
+    ## 
+    ## Build GO DAG topology ..........
+
+    ##  ( 5039 GO terms and 10539 relations. )
+
+    ## 
+    ## Annotating nodes ...............
+
+    ##  ( 14790 genes annotated to the GO terms. )
+
+    ## 
+    ##           -- Weight01 Algorithm -- 
+    ## 
+    ##       the algorithm is scoring 35 nontrivial nodes
+    ##       parameters: 
+    ##           test statistic: fisher
+
+    ## 
+    ##   Level 10:  1 nodes to be scored    (0 eliminated genes)
+
+    ## 
+    ##   Level 9:   1 nodes to be scored    (0 eliminated genes)
+
+    ## 
+    ##   Level 8:   1 nodes to be scored    (4 eliminated genes)
+
+    ## 
+    ##   Level 7:   2 nodes to be scored    (114 eliminated genes)
+
+    ## 
+    ##   Level 6:   4 nodes to be scored    (904 eliminated genes)
+
+    ## 
+    ##   Level 5:   6 nodes to be scored    (1030 eliminated genes)
+
+    ## 
+    ##   Level 4:   7 nodes to be scored    (3751 eliminated genes)
+
+    ## 
+    ##   Level 3:   8 nodes to be scored    (7039 eliminated genes)
+
+    ## 
+    ##   Level 2:   4 nodes to be scored    (11598 eliminated genes)
+
+    ## 
+    ##   Level 1:   1 nodes to be scored    (12649 eliminated genes)
+
+    ## 
+    ## Building most specific GOs .....
+
+    ##  ( 836 GO terms found. )
+
+    ## 
+    ## Build GO DAG topology ..........
+
+    ##  ( 1100 GO terms and 1907 relations. )
+
+    ## 
+    ## Annotating nodes ...............
+
+    ##  ( 13587 genes annotated to the GO terms. )
+
+    ## 
+    ##           -- Weight01 Algorithm -- 
+    ## 
+    ##       the algorithm is scoring 14 nontrivial nodes
+    ##       parameters: 
+    ##           test statistic: fisher
+
+    ## 
+    ##   Level 8:   1 nodes to be scored    (0 eliminated genes)
+
+    ## 
+    ##   Level 7:   1 nodes to be scored    (0 eliminated genes)
+
+    ## 
+    ##   Level 6:   1 nodes to be scored    (9 eliminated genes)
+
+    ## 
+    ##   Level 5:   1 nodes to be scored    (771 eliminated genes)
+
+    ## 
+    ##   Level 4:   3 nodes to be scored    (3442 eliminated genes)
+
+    ## 
+    ##   Level 3:   4 nodes to be scored    (5587 eliminated genes)
+
+    ## 
+    ##   Level 2:   2 nodes to be scored    (8000 eliminated genes)
+
+    ## 
+    ##   Level 1:   1 nodes to be scored    (12429 eliminated genes)
+
+    ## 
+    ## Building most specific GOs .....
+
+    ##  ( 1947 GO terms found. )
+
+    ## 
+    ## Build GO DAG topology ..........
+
+    ##  ( 2520 GO terms and 3296 relations. )
+
+    ## 
+    ## Annotating nodes ...............
+
+    ##  ( 19619 genes annotated to the GO terms. )
+
+    ## 
+    ##           -- Weight01 Algorithm -- 
+    ## 
+    ##       the algorithm is scoring 15 nontrivial nodes
+    ##       parameters: 
+    ##           test statistic: fisher
+
+    ## 
+    ##   Level 6:   3 nodes to be scored    (0 eliminated genes)
+
+    ## 
+    ##   Level 5:   2 nodes to be scored    (0 eliminated genes)
+
+    ## 
+    ##   Level 4:   3 nodes to be scored    (1034 eliminated genes)
+
+    ## 
+    ##   Level 3:   4 nodes to be scored    (3752 eliminated genes)
+
+    ## 
+    ##   Level 2:   2 nodes to be scored    (3837 eliminated genes)
+
+    ## 
+    ##   Level 1:   1 nodes to be scored    (10900 eliminated genes)
+
+    ## 
+    ## Building most specific GOs .....
+
+    ##  ( 2574 GO terms found. )
+
+    ## 
+    ## Build GO DAG topology ..........
+
+    ##  ( 5039 GO terms and 10539 relations. )
+
+    ## 
+    ## Annotating nodes ...............
+
+    ##  ( 14790 genes annotated to the GO terms. )
+
+    ## 
+    ##           -- Weight01 Algorithm -- 
+    ## 
+    ##       the algorithm is scoring 16 nontrivial nodes
+    ##       parameters: 
+    ##           test statistic: fisher
+
+    ## 
+    ##   Level 7:   1 nodes to be scored    (0 eliminated genes)
+
+    ## 
+    ##   Level 6:   2 nodes to be scored    (0 eliminated genes)
+
+    ## 
+    ##   Level 5:   4 nodes to be scored    (70 eliminated genes)
+
+    ## 
+    ##   Level 4:   3 nodes to be scored    (229 eliminated genes)
+
+    ## 
+    ##   Level 3:   3 nodes to be scored    (1271 eliminated genes)
+
+    ## 
+    ##   Level 2:   2 nodes to be scored    (5371 eliminated genes)
+
+    ## 
+    ##   Level 1:   1 nodes to be scored    (5721 eliminated genes)
+
+    ## 
+    ## Building most specific GOs .....
+
+    ##  ( 836 GO terms found. )
+
+    ## 
+    ## Build GO DAG topology ..........
+
+    ##  ( 1100 GO terms and 1907 relations. )
+
+    ## 
+    ## Annotating nodes ...............
+
+    ##  ( 13587 genes annotated to the GO terms. )
+
+    ## 
+    ##           -- Weight01 Algorithm -- 
+    ## 
+    ##       the algorithm is scoring 20 nontrivial nodes
+    ##       parameters: 
+    ##           test statistic: fisher
+
+    ## 
+    ##   Level 9:   1 nodes to be scored    (0 eliminated genes)
+
+    ## 
+    ##   Level 8:   2 nodes to be scored    (0 eliminated genes)
+
+    ## 
+    ##   Level 7:   2 nodes to be scored    (63 eliminated genes)
+
+    ## 
+    ##   Level 6:   2 nodes to be scored    (186 eliminated genes)
+
+    ## 
+    ##   Level 5:   3 nodes to be scored    (495 eliminated genes)
+
+    ## 
+    ##   Level 4:   5 nodes to be scored    (4046 eliminated genes)
+
+    ## 
+    ##   Level 3:   3 nodes to be scored    (6522 eliminated genes)
+
+    ## 
+    ##   Level 2:   1 nodes to be scored    (8316 eliminated genes)
+
+    ## 
+    ##   Level 1:   1 nodes to be scored    (8366 eliminated genes)
+
+    ## 
+    ## Building most specific GOs .....
+
+    ##  ( 1947 GO terms found. )
+
+    ## 
+    ## Build GO DAG topology ..........
+
+    ##  ( 2520 GO terms and 3296 relations. )
+
+    ## 
+    ## Annotating nodes ...............
+
+    ##  ( 19619 genes annotated to the GO terms. )
+
+    ## 
+    ##           -- Weight01 Algorithm -- 
+    ## 
+    ##       the algorithm is scoring 11 nontrivial nodes
+    ##       parameters: 
+    ##           test statistic: fisher
+
+    ## 
+    ##   Level 7:   1 nodes to be scored    (0 eliminated genes)
+
+    ## 
+    ##   Level 6:   1 nodes to be scored    (0 eliminated genes)
+
+    ## 
+    ##   Level 5:   2 nodes to be scored    (2113 eliminated genes)
+
+    ## 
+    ##   Level 4:   2 nodes to be scored    (2427 eliminated genes)
+
+    ## 
+    ##   Level 3:   2 nodes to be scored    (3605 eliminated genes)
+
+    ## 
+    ##   Level 2:   2 nodes to be scored    (3642 eliminated genes)
+
+    ## 
+    ##   Level 1:   1 nodes to be scored    (6083 eliminated genes)
+
+    ## 
+    ## Building most specific GOs .....
+
+    ##  ( 2574 GO terms found. )
+
+    ## 
+    ## Build GO DAG topology ..........
+
+    ##  ( 5039 GO terms and 10539 relations. )
+
+    ## 
+    ## Annotating nodes ...............
+
+    ##  ( 14790 genes annotated to the GO terms. )
+
+    ## 
+    ##           -- Weight01 Algorithm -- 
+    ## 
+    ##       the algorithm is scoring 450 nontrivial nodes
+    ##       parameters: 
+    ##           test statistic: fisher
+
+    ## 
+    ##   Level 17:  1 nodes to be scored    (0 eliminated genes)
+
+    ## 
+    ##   Level 16:  2 nodes to be scored    (0 eliminated genes)
+
+    ## 
+    ##   Level 15:  7 nodes to be scored    (4 eliminated genes)
+
+    ## 
+    ##   Level 14:  6 nodes to be scored    (4 eliminated genes)
+
+    ## 
+    ##   Level 13:  6 nodes to be scored    (28 eliminated genes)
+
+    ## 
+    ##   Level 12:  6 nodes to be scored    (114 eliminated genes)
+
+    ## 
+    ##   Level 11:  10 nodes to be scored   (136 eliminated genes)
+
+    ## 
+    ##   Level 10:  18 nodes to be scored   (365 eliminated genes)
+
+    ## 
+    ##   Level 9:   32 nodes to be scored   (1459 eliminated genes)
+
+    ## 
+    ##   Level 8:   39 nodes to be scored   (3253 eliminated genes)
+
+    ## 
+    ##   Level 7:   59 nodes to be scored   (4312 eliminated genes)
+
+    ## 
+    ##   Level 6:   79 nodes to be scored   (5612 eliminated genes)
+
+    ## 
+    ##   Level 5:   89 nodes to be scored   (7486 eliminated genes)
+
+    ## 
+    ##   Level 4:   52 nodes to be scored   (11605 eliminated genes)
+
+    ## 
+    ##   Level 3:   32 nodes to be scored   (13533 eliminated genes)
+
+    ## 
+    ##   Level 2:   11 nodes to be scored   (14275 eliminated genes)
+
+    ## 
+    ##   Level 1:   1 nodes to be scored    (14564 eliminated genes)
+
+    ## 
+    ## Building most specific GOs .....
+
+    ##  ( 836 GO terms found. )
+
+    ## 
+    ## Build GO DAG topology ..........
+
+    ##  ( 1100 GO terms and 1907 relations. )
+
+    ## 
+    ## Annotating nodes ...............
+
+    ##  ( 13587 genes annotated to the GO terms. )
+
+    ## 
+    ##           -- Weight01 Algorithm -- 
+    ## 
+    ##       the algorithm is scoring 102 nontrivial nodes
+    ##       parameters: 
+    ##           test statistic: fisher
+
+    ## 
+    ##   Level 12:  1 nodes to be scored    (0 eliminated genes)
+
+    ## 
+    ##   Level 11:  2 nodes to be scored    (0 eliminated genes)
+
+    ## 
+    ##   Level 10:  4 nodes to be scored    (10 eliminated genes)
+
+    ## 
+    ##   Level 9:   7 nodes to be scored    (18 eliminated genes)
+
+    ## 
+    ##   Level 8:   10 nodes to be scored   (60 eliminated genes)
+
+    ## 
+    ##   Level 7:   9 nodes to be scored    (175 eliminated genes)
+
+    ## 
+    ##   Level 6:   14 nodes to be scored   (1229 eliminated genes)
+
+    ## 
+    ##   Level 5:   20 nodes to be scored   (1986 eliminated genes)
+
+    ## 
+    ##   Level 4:   17 nodes to be scored   (5861 eliminated genes)
+
+    ## 
+    ##   Level 3:   15 nodes to be scored   (7846 eliminated genes)
+
+    ## 
+    ##   Level 2:   2 nodes to be scored    (10919 eliminated genes)
+
+    ## 
+    ##   Level 1:   1 nodes to be scored    (13577 eliminated genes)
+
+    ## 
+    ## Building most specific GOs .....
+
+    ##  ( 1947 GO terms found. )
+
+    ## 
+    ## Build GO DAG topology ..........
+
+    ##  ( 2520 GO terms and 3296 relations. )
+
+    ## 
+    ## Annotating nodes ...............
+
+    ##  ( 19619 genes annotated to the GO terms. )
+
+    ## 
+    ##           -- Weight01 Algorithm -- 
+    ## 
+    ##       the algorithm is scoring 171 nontrivial nodes
+    ##       parameters: 
+    ##           test statistic: fisher
+
+    ## 
+    ##   Level 10:  3 nodes to be scored    (0 eliminated genes)
+
+    ## 
+    ##   Level 9:   6 nodes to be scored    (0 eliminated genes)
+
+    ## 
+    ##   Level 8:   12 nodes to be scored   (509 eliminated genes)
+
+    ## 
+    ##   Level 7:   16 nodes to be scored   (2004 eliminated genes)
+
+    ## 
+    ##   Level 6:   30 nodes to be scored   (2835 eliminated genes)
+
+    ## 
+    ##   Level 5:   37 nodes to be scored   (5918 eliminated genes)
+
+    ## 
+    ##   Level 4:   34 nodes to be scored   (8368 eliminated genes)
+
+    ## 
+    ##   Level 3:   23 nodes to be scored   (10992 eliminated genes)
+
+    ## 
+    ##   Level 2:   9 nodes to be scored    (13006 eliminated genes)
+
+    ## 
+    ##   Level 1:   1 nodes to be scored    (18527 eliminated genes)
+
+``` r
+names(go.model.res) <- names(go.models)
+
+go.model.all <- do.call(rbind, go.model.res)
+if (!is.null(go.model.all))
+  write.csv(go.model.all, "analysis/GO/ROD_LFMM2_per_model_GO_en_sig_gene.csv", row.names = FALSE)
+```
+
+Check that the helper agrees with the union analysis when it is given
+the union’s own genes. This prints `TRUE` or `FALSE`; it does not stop
+the knit.
+
+``` r
+go.check <- run.go(cand_genes, "Union")
+```
+
+    ## 
+    ## Building most specific GOs .....
+
+    ##  ( 2574 GO terms found. )
+
+    ## 
+    ## Build GO DAG topology ..........
+
+    ##  ( 5039 GO terms and 10539 relations. )
+
+    ## 
+    ## Annotating nodes ...............
+
+    ##  ( 14790 genes annotated to the GO terms. )
+
+    ## 
+    ##           -- Weight01 Algorithm -- 
+    ## 
+    ##       the algorithm is scoring 519 nontrivial nodes
+    ##       parameters: 
+    ##           test statistic: fisher
+
+    ## 
+    ##   Level 17:  1 nodes to be scored    (0 eliminated genes)
+
+    ## 
+    ##   Level 16:  2 nodes to be scored    (0 eliminated genes)
+
+    ## 
+    ##   Level 15:  7 nodes to be scored    (4 eliminated genes)
+
+    ## 
+    ##   Level 14:  6 nodes to be scored    (4 eliminated genes)
+
+    ## 
+    ##   Level 13:  6 nodes to be scored    (28 eliminated genes)
+
+    ## 
+    ##   Level 12:  8 nodes to be scored    (114 eliminated genes)
+
+    ## 
+    ##   Level 11:  12 nodes to be scored   (136 eliminated genes)
+
+    ## 
+    ##   Level 10:  23 nodes to be scored   (397 eliminated genes)
+
+    ## 
+    ##   Level 9:   39 nodes to be scored   (1542 eliminated genes)
+
+    ## 
+    ##   Level 8:   49 nodes to be scored   (3354 eliminated genes)
+
+    ## 
+    ##   Level 7:   70 nodes to be scored   (4540 eliminated genes)
+
+    ## 
+    ##   Level 6:   89 nodes to be scored   (6074 eliminated genes)
+
+    ## 
+    ##   Level 5:   97 nodes to be scored   (8266 eliminated genes)
+
+    ## 
+    ##   Level 4:   60 nodes to be scored   (11996 eliminated genes)
+
+    ## 
+    ##   Level 3:   38 nodes to be scored   (13733 eliminated genes)
+
+    ## 
+    ##   Level 2:   11 nodes to be scored   (14374 eliminated genes)
+
+    ## 
+    ##   Level 1:   1 nodes to be scored    (14695 eliminated genes)
+
+    ## 
+    ## Building most specific GOs .....
+
+    ##  ( 836 GO terms found. )
+
+    ## 
+    ## Build GO DAG topology ..........
+
+    ##  ( 1100 GO terms and 1907 relations. )
+
+    ## 
+    ## Annotating nodes ...............
+
+    ##  ( 13587 genes annotated to the GO terms. )
+
+    ## 
+    ##           -- Weight01 Algorithm -- 
+    ## 
+    ##       the algorithm is scoring 129 nontrivial nodes
+    ##       parameters: 
+    ##           test statistic: fisher
+
+    ## 
+    ##   Level 12:  1 nodes to be scored    (0 eliminated genes)
+
+    ## 
+    ##   Level 11:  3 nodes to be scored    (0 eliminated genes)
+
+    ## 
+    ##   Level 10:  7 nodes to be scored    (10 eliminated genes)
+
+    ## 
+    ##   Level 9:   11 nodes to be scored   (48 eliminated genes)
+
+    ## 
+    ##   Level 8:   16 nodes to be scored   (126 eliminated genes)
+
+    ## 
+    ##   Level 7:   13 nodes to be scored   (357 eliminated genes)
+
+    ## 
+    ##   Level 6:   17 nodes to be scored   (1609 eliminated genes)
+
+    ## 
+    ##   Level 5:   22 nodes to be scored   (2507 eliminated genes)
+
+    ## 
+    ##   Level 4:   19 nodes to be scored   (6513 eliminated genes)
+
+    ## 
+    ##   Level 3:   17 nodes to be scored   (8136 eliminated genes)
+
+    ## 
+    ##   Level 2:   2 nodes to be scored    (10919 eliminated genes)
+
+    ## 
+    ##   Level 1:   1 nodes to be scored    (13577 eliminated genes)
+
+    ## 
+    ## Building most specific GOs .....
+
+    ##  ( 1947 GO terms found. )
+
+    ## 
+    ## Build GO DAG topology ..........
+
+    ##  ( 2520 GO terms and 3296 relations. )
+
+    ## 
+    ## Annotating nodes ...............
+
+    ##  ( 19619 genes annotated to the GO terms. )
+
+    ## 
+    ##           -- Weight01 Algorithm -- 
+    ## 
+    ##       the algorithm is scoring 219 nontrivial nodes
+    ##       parameters: 
+    ##           test statistic: fisher
+
+    ## 
+    ##   Level 12:  1 nodes to be scored    (0 eliminated genes)
+
+    ## 
+    ##   Level 11:  1 nodes to be scored    (0 eliminated genes)
+
+    ## 
+    ##   Level 10:  3 nodes to be scored    (5 eliminated genes)
+
+    ## 
+    ##   Level 9:   9 nodes to be scored    (11 eliminated genes)
+
+    ## 
+    ##   Level 8:   14 nodes to be scored   (509 eliminated genes)
+
+    ## 
+    ##   Level 7:   21 nodes to be scored   (2215 eliminated genes)
+
+    ## 
+    ##   Level 6:   39 nodes to be scored   (2909 eliminated genes)
+
+    ## 
+    ##   Level 5:   49 nodes to be scored   (6130 eliminated genes)
+
+    ## 
+    ##   Level 4:   46 nodes to be scored   (8741 eliminated genes)
+
+    ## 
+    ##   Level 3:   26 nodes to be scored   (11587 eliminated genes)
+
+    ## 
+    ##   Level 2:   9 nodes to be scored    (13533 eliminated genes)
+
+    ## 
+    ##   Level 1:   1 nodes to be scored    (18624 eliminated genes)
+
+``` r
+cat("run.go() reproduces the union result:",
+    setequal(unique(go.check$GeneOntologyIDs), unique(merged_out_genes$GeneOntologyIDs)), "\n")
+```
+
+    ## run.go() reproduces the union result: TRUE
+
+## Compare the models
+
+``` r
+go.count <- function(r, what, ont = NULL) {
+  if (is.null(r)) return(0L)
+  if (!is.null(ont)) r <- r[r$ontology == go.ontologies[[ont]], ]
+  length(unique(r[[what]]))
+}
+
+go.model.summary <- data.frame(
+  model          = names(go.models),
+  snps           = as.integer(go.model.snps),
+  genes          = sapply(go.model.genes, length),
+  genes.with.GO  = sapply(go.model.genes, function(g) sum(g %in% all_genes)),
+  terms          = sapply(go.model.res, go.count, what = "GeneOntologyIDs"),
+  BP             = sapply(go.model.res, go.count, what = "GeneOntologyIDs", ont = "BP"),
+  CC             = sapply(go.model.res, go.count, what = "GeneOntologyIDs", ont = "CC"),
+  MF             = sapply(go.model.res, go.count, what = "GeneOntologyIDs", ont = "MF"),
+  genes.in.terms = sapply(go.model.res, go.count, what = "gene_name"),
+  row.names      = NULL
+)
+write.csv(go.model.summary, "analysis/GO/LFMM2_per_model_GO_summary.csv", row.names = FALSE)
+go.model.summary
+```
+
+    ##      model snps genes genes.with.GO terms BP CC MF genes.in.terms
+    ## 1     CADO    5     5             4     6  3  1  2              3
+    ## 2  Disease    3     2             2     4  2  1  1              1
+    ## 3 Combined  107    72            60    57 27  9 21             39
+
+``` r
+go.terms <- lapply(go.model.res, function(r)
+  if (is.null(r)) character(0) else unique(r$GeneOntologyIDs))
+single.terms <- union(go.terms$CADO, go.terms$Disease)
+single.genes <- union(go.model.genes$CADO, go.model.genes$Disease)
+
+cat("Single-stressor models (CADO + Disease):", length(single.genes), "genes,",
+    length(single.terms), "enriched terms\n")
+```
+
+    ## Single-stressor models (CADO + Disease): 7 genes, 10 enriched terms
+
+``` r
+cat("Combined model:", length(go.model.genes$Combined), "genes,",
+    length(go.terms$Combined), "enriched terms\n")
+```
+
+    ## Combined model: 72 genes, 57 enriched terms
+
+``` r
+cat("Genes shared between the Combined and single-stressor models:",
+    length(intersect(go.model.genes$Combined, single.genes)), "\n")
+```
+
+    ## Genes shared between the Combined and single-stressor models: 0
+
+``` r
+cat("Enriched terms shared between the Combined and single-stressor models:",
+    length(intersect(go.terms$Combined, single.terms)), "\n")
+```
+
+    ## Enriched terms shared between the Combined and single-stressor models: 0
+
+``` r
+intersect(go.terms$Combined, single.terms)
+```
+
+    ## character(0)
+
+## Plot enrichment per model
+
+Same layout as the union plot, with one facet row per ontology and
+model.
+
+``` r
+if (!is.null(go.model.all)) {
+  go.model.all$model <- factor(go.model.all$model, levels = names(go.models))
+
+  GO_model_plot <- ggplot(go.model.all, aes(x = Term, y = -log(Fisher), size = prop.sig.genes, fill = -log(Fisher))) +
+    expand_limits(y = 1.5) +
+    ylim(1, 7.25) +
+    geom_hline(yintercept = -log10(0.01), linetype = "longdash", colour = "black", linewidth = .6) +
+    geom_hline(yintercept = -log10(0.001), linetype = "solid", colour = "black", linewidth = .6) +
+    geom_point(shape = 21) +
+    scale_size(range = c(2, 12)) +
+    scale_fill_continuous(low = "#1AD3D1FF", high = "#4686FBFF") +
+    xlab('') +
+    ylab('Enrichment score') +
+    theme_bw() +
+    facet_grid(vars(ontology, model), scales = "free", space = "free_y") +
+    coord_flip() +
+    theme(strip.text.y = element_text(angle = 0, size = 8))
+
+  png(filename = "figures/GO_enrichment_per_model_plot.png",
+      type = "cairo",
+      width = 3000,
+      height = 2500,
+      res = 200,
+      bg = "transparent")
+  print(GO_model_plot)
+  dev.off()
+}
+```
+
+    ## Warning: Removed 1 row containing missing values or values outside the scale range
+    ## (`geom_point()`).
 
     ## png 
     ##   2
