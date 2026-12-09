@@ -97,7 +97,7 @@ cat <(echo -e "CHROM\tBIN_START\tBIN_END\tWEIGHTED_FST\tOUTLIER") FST_Outflank.b
 
 **From:** *Outlier Overlap and Annotation*, one chunk at the end of each of the four
 *PCA and PERMANOVA* sections. **Why moved:** the four-panel supplement figure
-(`figures/Figure.S.outlier.PCA.png`) replaces them. Their axis percentages divide by
+(`figures/FigureS3.png`) replaces them. Their axis percentages divide by
 PC1 + PC2 only, which overstates both axes. **Needs:** the `pc_scores_*` and
 `permanova_result_*` objects, which are still built in `Analysis.Rmd`.
 
@@ -330,3 +330,196 @@ for t in str-con con-rod str-rod; do
 done
 wait
 ```
+
+# GO enrichment on overlap-only outliers (LFMM2 ∩ OutFLANK), and the union-versus-overlap comparison
+
+**From:** between the union GO section and the per-model GO section. **Why moved:** the paper
+reports GO on the union (Figure S5) and per LFMM2 model (Figure 4); the overlap-only run and
+the side-by-side plot are not cited. Moved 2026-12-09; unlike the sections above, this code is
+from `Analysis.Rmd` at commit `d8becc6` plus the uncommitted GO-axis edits. **Needs:** the
+union GO section to have run (`gene2go_topgo`, `all_genes`, `topDiffGenes`,
+`merged_out_genes`) and
+`outliers_overlap_lfmm2_outflank.bed`. It wrote `figures/GO_enrichment_overlap_plot.png` and
+`figures/GO_enrichment_comparison_plot.png`.
+
+Original analysis by Amy Zyck, edits by JBP
+
+This section mirrors the GO enrichment analysis above but restricts candidate loci to SNPs identified as outliers by **both** LFMM2 and OutFLANK (i.e., the intersection). This allows a direct comparison of enriched terms between the union set and the high-confidence overlap set.
+
+## Identifying genes for overlapping candidate loci
+
+```{bash eval=FALSE}
+source activate ROD_CADO
+cd ./analysis/GO
+
+# Use the overlapping outlier BED already generated above
+bedtools intersect -wb -a ../outlier_detection/results/outliers_overlap_lfmm2_outflank.bed -b ../../other_files/sorted.ref3.0.gene.bed | grep -oh "gene=LOC.*;g" | sed 's/gene=//g' | sed 's/;g//g' | sort | uniq > Sig.gene.ROD.CADO.overlap.LOC
+
+cat Sig.gene.ROD.CADO.overlap.LOC | wc -l
+```
+
+### Extract GO terms for overlapping candidate genes
+
+```{bash eval=FALSE}
+cd ./analysis/GO
+
+grep -F -f Sig.gene.ROD.CADO.overlap.LOC gene2go_full.tab > ROD_overlap_genes_GO.tab
+
+# Add header
+awk 'BEGIN {print "gene_name\tGeneOntologyIDs"} {print}' ROD_overlap_genes_GO.tab > ROD_overlap_genes_GO_head.tab
+```
+
+### Load gene-to-GO data for overlapping outliers
+```{r}
+overlap_gene2go <- read.delim("analysis/GO/ROD_overlap_genes_GO_head.tab", sep="\t")
+```
+
+### Prepare gene list for TopGO
+```{r}
+overlap_cand_genes <- as.character(unique(overlap_gene2go$gene_name))
+overlap_GeneList <- factor(as.integer(all_genes %in% overlap_cand_genes))
+names(overlap_GeneList) <- all_genes
+```
+
+### Biological Processes
+
+```{r}
+GO_OV_BP <- new("topGOdata", ontology="BP", gene2GO=gene2go_topgo, allGenes=overlap_GeneList, annot = annFUN.gene2GO, geneSel=topDiffGenes)
+GO_OV_BP_FE <- runTest(GO_OV_BP, algorithm="weight01", statistic="fisher")
+GO_OV_BP_En <- GenTable(GO_OV_BP, Fisher = GO_OV_BP_FE, orderBy = "Fisher", topNodes = 100, numChar = 100)
+GO_OV_BP_En$Fisher <- as.numeric(GO_OV_BP_En$Fisher)
+GO_OV_BP_En_sig <- GO_OV_BP_En[GO_OV_BP_En$Fisher < 0.05,]
+```
+
+```{r}
+overlap_gene2go_sep <- overlap_gene2go %>%
+  separate_rows(GeneOntologyIDs, sep = ";")
+overlap_gene2go_sep$GeneOntologyIDs <- trimws(overlap_gene2go_sep$GeneOntologyIDs)
+GO_OV_BP_En_sig$GO.ID <- trimws(GO_OV_BP_En_sig$GO.ID)
+
+GO_OV_BP_En_sig_gene <- overlap_gene2go_sep %>%
+  left_join(GO_OV_BP_En_sig, by = c("GeneOntologyIDs" = "GO.ID")) %>%
+  na.omit()
+GO_OV_BP_En_sig_gene$ontology <- "Biological Processes"
+```
+
+### Cellular Components
+
+```{r}
+GO_OV_CC <- new("topGOdata", ontology="CC", gene2GO=gene2go_topgo, allGenes=overlap_GeneList, annot = annFUN.gene2GO, geneSel=topDiffGenes)
+GO_OV_CC_FE <- runTest(GO_OV_CC, algorithm="weight01", statistic="fisher")
+GO_OV_CC_En <- GenTable(GO_OV_CC, Fisher = GO_OV_CC_FE, orderBy = "Fisher", topNodes = 100, numChar = 100)
+GO_OV_CC_En$Fisher <- as.numeric(GO_OV_CC_En$Fisher)
+GO_OV_CC_En_sig <- GO_OV_CC_En[GO_OV_CC_En$Fisher < 0.05,]
+```
+
+```{r}
+GO_OV_CC_En_sig$GO.ID <- trimws(GO_OV_CC_En_sig$GO.ID)
+
+GO_OV_CC_En_sig_gene <- overlap_gene2go_sep %>%
+  left_join(GO_OV_CC_En_sig, by = c("GeneOntologyIDs" = "GO.ID")) %>%
+  na.omit()
+GO_OV_CC_En_sig_gene$ontology <- "Cellular Components"
+```
+
+### Molecular Functions
+
+```{r}
+GO_OV_MF <- new("topGOdata", ontology="MF", gene2GO=gene2go_topgo, allGenes=overlap_GeneList, annot = annFUN.gene2GO, geneSel=topDiffGenes)
+GO_OV_MF_FE <- runTest(GO_OV_MF, algorithm="weight01", statistic="fisher")
+GO_OV_MF_En <- GenTable(GO_OV_MF, Fisher = GO_OV_MF_FE, orderBy = "Fisher", topNodes = 100, numChar = 100)
+GO_OV_MF_En$Fisher <- as.numeric(GO_OV_MF_En$Fisher)
+GO_OV_MF_En_sig <- GO_OV_MF_En[GO_OV_MF_En$Fisher < 0.05,]
+```
+
+```{r}
+GO_OV_MF_En_sig$GO.ID <- trimws(GO_OV_MF_En_sig$GO.ID)
+
+GO_OV_MF_En_sig_gene <- overlap_gene2go_sep %>%
+  left_join(GO_OV_MF_En_sig, by = c("GeneOntologyIDs" = "GO.ID")) %>%
+  na.omit()
+GO_OV_MF_En_sig_gene$ontology <- "Molecular Functions"
+```
+
+### Combine all ontologies
+
+```{r}
+GO_OV_En_sig_gene <- rbind(GO_OV_BP_En_sig_gene, GO_OV_CC_En_sig_gene, GO_OV_MF_En_sig_gene)
+
+merged_overlap_genes <- GO_OV_En_sig_gene %>%
+  mutate(prop.sig.genes = Significant / Annotated)
+merged_overlap_genes <- unique(merged_overlap_genes)
+
+write.csv(merged_overlap_genes, "analysis/GO/ROD_OVERLAP_GO_en_sig_gene.csv")
+```
+
+### Plot GO enrichment — overlapping outliers only
+
+```{r}
+GO_plot_overlap <- ggplot(merged_overlap_genes, aes(x = Term, y = -log10(Fisher), size = prop.sig.genes, fill = -log10(Fisher))) +
+  expand_limits(y = c(1, 3)) +
+  geom_hline(yintercept = -log10(0.01), linetype = "longdash", colour = "black", linewidth = .6) +
+  geom_hline(yintercept = -log10(0.001), linetype = "solid", colour = "black", linewidth = .6) +
+  geom_point(shape = 21) +
+  scale_size(range = c(2, 12)) +
+  scale_fill_continuous(low = "#1AD3D1FF", high = "#4686FBFF") +
+  xlab('') +
+  ylab('Enrichment score (-log10 p)') +
+  theme_bw() +
+  facet_grid(vars(ontology), scales = "free", space = "free_y") +
+  coord_flip()
+
+GO_plot_overlap
+```
+
+```{r}
+png(filename = "figures/GO_enrichment_overlap_plot.png",
+    type = "cairo",
+    width = 2000,
+    height = 2000,
+    res = 200,
+    bg = "transparent")
+print(GO_plot_overlap)
+dev.off()
+```
+
+## Side-by-side comparison: Combined vs. Overlapping outliers
+
+To directly compare enriched GO terms between the two outlier sets, we add a grouping label to each dataset and bind them together.
+
+```{r}
+merged_out_genes$outlier_set    <- "Combined (LFMM2 \u222a OutFLANK)"
+merged_overlap_genes$outlier_set <- "Overlap (LFMM2 \u2229 OutFLANK)"
+
+GO_comparison <- bind_rows(merged_out_genes, merged_overlap_genes)
+```
+
+```{r}
+GO_comparison_plot <- ggplot(GO_comparison, aes(x = Term, y = -log10(Fisher), size = prop.sig.genes, fill = -log10(Fisher))) +
+  expand_limits(y = c(1, 3)) +
+  geom_hline(yintercept = -log10(0.01), linetype = "longdash", colour = "black", linewidth = .6) +
+  geom_hline(yintercept = -log10(0.001), linetype = "solid", colour = "black", linewidth = .6) +
+  geom_point(shape = 21) +
+  scale_size(range = c(2, 12)) +
+  scale_fill_continuous(low = "#1AD3D1FF", high = "#4686FBFF") +
+  xlab('') +
+  ylab('Enrichment score (-log10 p)') +
+  theme_bw() +
+  facet_grid(vars(ontology, outlier_set), scales = "free", space = "free_y") +
+  coord_flip() +
+  theme(strip.text.y = element_text(angle = 0, size = 8))
+
+GO_comparison_plot
+```
+
+```{r}
+png(filename = "figures/GO_enrichment_comparison_plot.png",
+    type = "cairo",
+    width = 3000,
+    height = 2500,
+    res = 200,
+    bg = "transparent")
+print(GO_comparison_plot)
+dev.off()
+```
+

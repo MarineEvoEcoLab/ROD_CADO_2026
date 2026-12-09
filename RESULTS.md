@@ -21,10 +21,11 @@ outputs in `analysis/` and `data/`.
 |---|---|---|
 | Animals | Juvenile *C. virginica* from one mass spawn | — |
 | Treatments | CONCON, STRCON, CONROD, STRROD (STR = cycling CADO; ROD = *A. crassostreae* challenge) | — |
+| CADO exposure | Began at the pediveliger stage and ran 10 weeks, through settlement into early juveniles. Methods needs to qualify the start | Jon, 2026-12-09 |
 | Survival trial | 90 animals per treatment, followed to day 22 | Verified (`data/oyster_survival_data.csv`) |
 | Sequenced | 80 animals, 20 per treatment, sampled at day 22 | Knit (PERMANOVA df: 3 + 76) |
 
-## 2. Mortality (Figure 1A, 1C)
+## 2. Mortality (Figure 1B, 1C)
 
 | Treatment | Deaths / N | Mortality ± SE |
 |---|---|---|
@@ -52,7 +53,7 @@ outputs in `analysis/` and `data/`.
 | SNPs tested by LFMM2 | **14,630,885** (the Figure 2 chunk prints "drawing 800438 of 14630885 SNPs"). Confirm this equals the biallelic filtered set before quoting it as the SNP count. Older docs quote 22,874, which comes from a different data set, so don't use it. | Knit |
 | Diversity windows | 10 kb non-overlapping, mitochondrion excluded | Rmd |
 
-## 4. Genome-wide diversity (Figure 1D; 10 kb windows)
+## 4. Genome-wide diversity (Figure 1D, 1E; 10 kb windows)
 
 These are one-way ANOVAs with windows as replicates, followed by Tukey HSD. With
 about 40,000 windows per treatment, almost every contrast is significant. Report
@@ -110,8 +111,8 @@ treatment is expected. Treat these tests as descriptive, not as independent evid
 
 - **File:** `figures/Figure2.png`.
 - **Panel A:** the combined-model LFMM, truncated at p ≤ 0.1 (`man.pmax`).
-- **Panel B:** π, H<sub>o</sub> and Tajima's *D* in 500 bp bins, ±20 kb around each
-  focal SNP.
+- **Panel B:** π, H<sub>o</sub> and Tajima's *D* in 500 bp bins, ±12 kb around each
+  focal SNP (`flank <- 12000`).
 - **Focal SNPs:** 9 SNPs in 7 regions, taken from `analysis/figure2/focal_loci.csv`
   (picked with `exploratory/separation_score.Rmd`):
   - DOCK3-like: chr 8, 62,714,735
@@ -158,9 +159,9 @@ that date are superseded.
   H<sub>o</sub>) and four on chr 7 (see section 8); STRCON on chr 7 (56.055–56.070 Mb).
 - **Read-depth check:** no CNV or paralog signal. All 10 candidate regions have
   |log2 depth ratio| < 0.05 (largest 0.048); the genome-wide 99th percentile is
-  0.18–0.21. Output: `figures/Figure.S.meadow.depth.png`.
+  0.18–0.21. Output: `figures/FigureS4.png`.
 
-## 8. Supplement: relatedness and the chr 7 block
+## 8. Figure S1: population structure, relatedness and the chr 7 block
 
 All of section 8 is Knit status (2026-12-04).
 
@@ -172,7 +173,8 @@ All of section 8 is Knit status (2026-12-04).
   - All four treatments: Fisher p = 0.10. CONROD vs the others: p = 0.038, odds ratio
     0.32 (95% CI 0.09–1.01), post hoc.
   - Supplement only.
-- **Output:** `figures/Figure.S.family.chr7.png`.
+- **Output:** `figures/FigureS1.png`. Panel A is the genome-wide PCA (moved out of Figure 1),
+  B relatedness, C–E the chr 7 block.
 
 ## 9. Gene Ontology (union outliers)
 
@@ -226,11 +228,9 @@ All Knit status (2026-12-08, commit `6e0eb7c`). `run.go()` reproduced the union 
   62,714,735 lies in LOC111108426 (DOCK3-like), which carries no enriched term.
 - **Files:** `analysis/GO/ROD_LFMM2_per_model_GO_en_sig_gene.csv` (each model's own
   terms), `LFMM2_per_model_genes.csv`, `LFMM2_per_model_GO_summary.csv` and
-  `figures/GO_enrichment_per_model_plot.png` (commit `2e219ae`).
-- **Plot limits:** `ylim(1, 7.25)` drops 2 rows from the overlap GO plot, 2 from the
-  comparison plot and 1 from the per-model plot (COP9 signalosome assembly, the CADO
-  model's most significant term). The union plot drops none. These are the plots from the
-  2026-12-08 knit; the Rmd has since been changed so the next knit drops nothing.
+  `figures/Figure4.png` (was `GO_enrichment_per_model_plot.png`).
+- **Plot axes:** every GO plot uses -log10(p) with no upper limit, so no term is dropped
+  (re-knit `d8becc6`).
 
 **Do not use "144 genes / 110 GO terms (47/15/48)".** Those numbers predate the
 corrected LFMM run.
@@ -250,16 +250,17 @@ SharePoint.
 
 | Figure | File | In repo? |
 |---|---|---|
-| 1: mortality, PCA, KM, π/H<sub>o</sub> | `figures/Figure1.png` | Yes |
-| 2: LFMM + focal regions | `figures/Figure2.png` | Yes |
+| 1: design schematic, Kaplan-Meier, day-22 mortality, π, H<sub>o</sub> | `figures/Figure1.png` | Yes; changes at the next knit |
+| 2: LFMM Manhattan + focal regions | `figures/Figure2.png` | Yes |
 | 3: meadow plots (5 kb) | `figures/Figure3.png` | Yes |
-| S: FST Manhattan | `figures/Figure.X.FST.man.png` | Yes |
-| S: depth check | `figures/Figure.S.meadow.depth.png` | **No.** Made by the knit, not added to the commit |
-| S: kinship + chr 7 | `figures/Figure.S.family.chr7.png` | Yes |
-| S: outlier PCA (4 panels) | `figures/Figure.S.outlier.PCA.png` | **No.** Made by the knit, not added to the commit |
-| S: GO enrichment (union) | `figures/GO_enrichment_plot.png` | Yes |
-| S: GO overlap / comparison | `figures/GO_enrichment_overlap_plot.png`, `…_comparison_plot.png` | No |
-| S: LFMM QQ plot | — | Not built yet |
+| 4: GO enrichment per LFMM2 model | `figures/Figure4.png` | Renamed from `GO_enrichment_per_model_plot.png` |
+| S1: genome-wide PCA, kinship, chr 7 block | `figures/FigureS1.png` | Renamed from `Figure.S.family.chr7.png`; PCA panel added at the next knit |
+| S2: OutFLANK FST Manhattan | `figures/FigureS2.png` | Renamed from `Figure.X.FST.man.png` |
+| S3: outlier PCA (4 panels) | `figures/FigureS3.png` | Renamed from `Figure.S.outlier.PCA.png` |
+| S4: read-depth check | `figures/FigureS4.png` | Renamed from `Figure.S.meadow.depth.png` |
+| S5: GO enrichment, union of outliers | `figures/FigureS5.png` | Renamed from `GO_enrichment_plot.png` |
+| Archived: GO overlap-only and comparison plots | — | Code moved to `Archive.Rmd` |
+| S6: LFMM QQ plot | — | Not built yet |
 
 ## Open items before the numbers are final
 
