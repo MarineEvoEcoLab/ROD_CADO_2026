@@ -815,6 +815,75 @@ pca.plot
 
 ![](Analysis_files/figure-gfm/unnamed-chunk-31-1.png)<!-- -->
 
+## Design schematic (Figure 1A)
+
+A drawing of the 2 x 2 design; no data are plotted. Tile colours are
+`col_pal`, the treatment palette of every data figure. CADO exposure
+began at the pediveliger stage and ran for 10 weeks, through settlement
+and into early juveniles.
+
+``` r
+design.pt  <- function(x) x / ggplot2::.pt      # font size in points -> ggplot size
+design.ink <- "grey20"
+design.arr <- arrow(length = unit(2.5, "mm"), type = "closed")
+
+design.s1 <- data.frame(lab = c("Control", "CADO"), fill = c("white", "grey82"),
+                        xmin = 12, xmax = 33, ymin = c(27, 11), ymax = c(35, 19))
+design.s2 <- data.frame(trt = c("CONCON", "CONROD", "STRCON", "STRROD"),
+                        sub = c("no pathogen", "ROD", "no pathogen", "ROD"),
+                        xmin = 44, xmax = 70, ymin = c(32, 24, 16, 8), ymax = c(38, 30, 22, 14),
+                        txt = c("white", "black", "black", "black"))
+design.s2$y <- (design.s2$ymin + design.s2$ymax) / 2
+design.bar <- data.frame(xmin = c(12, 44, 80), xmax = c(33, 70, 98),
+                         head = c("CADO exposure", "ROD challenge", "Sequencing"),
+                         det  = c("10 weeks, pediveliger\nto early juvenile",
+                                  "22 days, 90 juveniles\nper treatment",
+                                  "20 survivors\nper treatment"))
+
+design.plot <- ggplot() +
+  annotate("point", x = 4, y = 23, shape = 21, size = 10, fill = "white",
+           colour = design.ink, stroke = 0.7) +
+  annotate("text", x = 4, y = 16.3, label = "One mass\nspawn", size = design.pt(11),
+           lineheight = 0.95, colour = design.ink) +
+  annotate("segment", x = 6.6, xend = 11.3, y = c(24.4, 21.6), yend = c(30.5, 15.5),
+           colour = "grey45", linewidth = 0.5, arrow = design.arr) +
+  geom_rect(data = design.s1, aes(xmin = xmin, xmax = xmax, ymin = ymin, ymax = ymax),
+            fill = design.s1$fill, colour = design.ink, linewidth = 0.5) +
+  geom_text(data = design.s1, aes(x = (xmin + xmax) / 2, y = (ymin + ymax) / 2, label = lab),
+            size = design.pt(13), colour = design.ink) +
+  annotate("segment", x = 33.7, xend = 43.3, y = c(31.8, 30.2, 15.8, 14.2), yend = design.s2$y,
+           colour = "grey45", linewidth = 0.5, arrow = design.arr) +
+  geom_rect(data = design.s2, aes(xmin = xmin, xmax = xmax, ymin = ymin, ymax = ymax, fill = trt),
+            colour = design.ink, linewidth = 0.5) +
+  geom_text(data = design.s2, aes(x = 45.5, y = y, label = trt, colour = txt), hjust = 0,
+            size = design.pt(13), fontface = "bold") +
+  geom_text(data = design.s2, aes(x = 68.5, y = y, label = sub, colour = txt), hjust = 1,
+            size = design.pt(11)) +
+  scale_fill_manual(values = setNames(col_pal, c("CONCON", "STRCON", "CONROD", "STRROD")),
+                    guide = "none") +
+  scale_colour_identity() +
+  annotate("segment", x = 70.7, xend = 79.3, y = design.s2$y, yend = c(25.4, 23.8, 22.2, 20.6),
+           colour = "grey45", linewidth = 0.5, arrow = design.arr) +
+  annotate("rect", xmin = 80, xmax = 98, ymin = 18, ymax = 28, fill = "white",
+           colour = design.ink, linewidth = 0.5) +
+  annotate("text", x = 89, y = 23, label = "Survivors\nsequenced", size = design.pt(13),
+           lineheight = 0.95, colour = design.ink) +
+  geom_rect(data = design.bar, aes(xmin = xmin, xmax = xmax, ymin = -8, ymax = 3.5),
+            fill = "grey95", colour = design.ink, linewidth = 0.5) +
+  geom_text(data = design.bar, aes(x = (xmin + xmax) / 2, y = 1.1, label = head),
+            size = design.pt(13), fontface = "bold", colour = design.ink) +
+  geom_text(data = design.bar, aes(x = (xmin + xmax) / 2, y = -3.9, label = det),
+            size = design.pt(11), lineheight = 0.95, colour = design.ink) +
+  annotate("segment", x = c(33.7, 70.7), xend = c(43.3, 79.3), y = -2.2, yend = -2.2,
+           colour = "grey45", linewidth = 0.5, arrow = design.arr) +
+  coord_cartesian(xlim = c(0, 100), ylim = c(-9, 39), expand = FALSE) +
+  theme_void()
+
+design.plot
+```
+
+![](Analysis_files/figure-gfm/unnamed-chunk-32-1.png)<!-- -->
+
 # Figure 1
 
 ``` bash
@@ -822,11 +891,13 @@ mkdir -p figures
 ```
 
 ``` r
-png(filename="figures/Figure1.png", type="cairo",units="px", width=5600, height=3000, res=300, bg="transparent")
+png(filename="figures/Figure1.png", type="cairo",units="px", width=5600, height=4200, res=300, bg="transparent")
 
-gen_div.plot <- (pi.plot / het.plot)
-
-(finalmort.plot + pca.plot)/(km.plot + gen_div.plot) + plot_layout(guides="collect") + plot_annotation(tag_levels = 'A')
+# A design schematic; B Kaplan-Meier; C day-22 mortality; D pi; E Ho.
+# The genome-wide PCA (pca.plot) is panel A of Figure S1.
+wrap_plots(design.plot, (km.plot + finalmort.plot), (pi.plot + het.plot),
+           ncol = 1, heights = c(0.75, 1.3, 0.9), guides = "collect") +
+  plot_annotation(tag_levels = 'A')
 dev.off()
 ```
 
@@ -1070,13 +1141,13 @@ OutFLANKResultsPlotter(out_trim, withOutliers = TRUE,
                          FALSE, RightZoomFraction = 0.05, titletext = NULL)
 ```
 
-![](Analysis_files/figure-gfm/unnamed-chunk-64-1.png)<!-- -->
+![](Analysis_files/figure-gfm/unnamed-chunk-65-1.png)<!-- -->
 
 ``` r
 hist(out_trim$results$pvaluesRightTail)
 ```
 
-![](Analysis_files/figure-gfm/unnamed-chunk-64-2.png)<!-- -->
+![](Analysis_files/figure-gfm/unnamed-chunk-65-2.png)<!-- -->
 
 ``` r
 qthres <- 0.1
@@ -1088,7 +1159,7 @@ P1 <- P1[order(as.numeric(rownames(P1))),,drop=FALSE]
 hist(P1$pvaluesRightTail)
 ```
 
-![](Analysis_files/figure-gfm/unnamed-chunk-64-3.png)<!-- -->
+![](Analysis_files/figure-gfm/unnamed-chunk-65-3.png)<!-- -->
 
 ``` r
 plot.df<- setNames(data.frame(matrix(ncol = 8, nrow = length(P1$LocusName))), c("CHR", "CHRR", "BP", "SNP", "P", "F", "Q", "Outlier"))
@@ -1173,7 +1244,7 @@ m2<- ggplot(don, aes(x=BPcum, y=WEIGHTED_FST)) +
   theme(axis.title.y = element_markdown()) 
     
 
-png(filename="figures/Figure.X.FST.man.png", type="cairo",units="px", width=5600, height=3000, res=300, bg="transparent")
+png(filename="figures/FigureS2.png", type="cairo",units="px", width=5600, height=3000, res=300, bg="transparent")
 m2
 null <- dev.off()
 ```
@@ -1492,7 +1563,7 @@ the outlier test and the treatment-level statistics, not on these
 columns.
 
 Because LD decays over hundreds of bp to a few kb in *C. virginica*, the
-panels use a ±20 kb window and re-bin the diversity metrics at 500 bp.
+panels use a ±12 kb window and re-bin the diversity metrics at 500 bp.
 The genome-wide 10 kb bins used elsewhere are far too coarse at this
 scale.
 
@@ -2280,7 +2351,7 @@ print(meadow.plot)
 invisible(dev.off())
 ```
 
-## Read-depth check for copy-number variants
+## Figure S4 — Read-depth check for copy-number variants
 
 High-H<sub>o</sub> stacks can be copy-number variants (CNVs) rather than
 selection: reads from two diverged copies that map to one locus look
@@ -2445,20 +2516,20 @@ if (nrow(regions)) {
     labs(x = "Position (Mb)", y = "Normalised read depth") +
     theme(strip.background = element_blank(), strip.text = element_text(size = 8))
 
-  open.png("figures/Figure.S.meadow.depth.png", width = 10,
+  open.png("figures/FigureS4.png", width = 10,
            height = 2.6 * ceiling(nrow(reg) / 3), res = 300)
   print(depth.plot)
   invisible(dev.off())
 }
 ```
 
-## Supplement: relatedness and the chr 7 haplotype block
+## Figure S1 — Population structure, relatedness and the chr 7 haplotype block
 
-All animals came from one mass spawn. The Figure 1 PCA shows tight
-clusters typical of a cohort from few parents, so this section checks
-(1) whether relatedness is spread evenly across treatments and (2) what
-drives the CONROD H<sub>o</sub>/H<sub>e</sub> stacks on chr 7
-(NC_035786.1, 0.4–14.8 Mb) in Figure 3.
+All animals came from one mass spawn. The genome-wide PCA (panel A)
+shows tight clusters typical of a cohort from few parents, so this
+section checks (1) whether relatedness is spread evenly across
+treatments and (2) what drives the CONROD H<sub>o</sub>/H<sub>e</sub>
+stacks on chr 7 (NC_035786.1, 0.4–14.8 Mb) in Figure 3.
 
 - **Relatedness.** Mean KING kinship among animals in the same
   treatment, compared with 9,999 random relabellings. Families are not
@@ -2662,21 +2733,25 @@ p.d <- ggplot(data.frame(perm.kin), aes(perm.kin)) +
   labs(x = "Mean within-treatment kinship (KING)", y = "Permutations",
        title = sprintf("Relatedness within treatments (p = %.2f)", kin.p))
 
-open.png("figures/Figure.S.family.chr7.png", width = 11, height = 8, res = 300)
-print((p.a + p.b) / (p.c + p.d) + plot_annotation(tag_levels = "A"))
+# A genome-wide PCA (from the PCA section); B relatedness; C-E the chr 7 block
+open.png("figures/FigureS1.png", width = 11, height = 12, res = 300)
+print(wrap_plots(pca.plot + labs(title = "Genome-wide PCA"), p.d, p.a, p.b, p.c, ncol = 2) +
+        plot_annotation(tag_levels = "A"))
 invisible(dev.off())
 ```
 
 Reading it:
 
-- **Panel D.** The observed line inside the permutation distribution
+- **Panel A.** The genome-wide PCA: tight clusters, as expected for a
+  cohort from few parents, with the treatments mixed across them.
+- **Panel B.** The observed line inside the permutation distribution
   means relatedness is spread evenly across treatments, so treatment
   contrasts are not confounded by family.
-- **Panels A–B.** A tight low-heterozygosity cluster (non-carriers),
+- **Panels C–D.** A tight low-heterozygosity cluster (non-carriers),
   with carriers spread along PC1 at higher heterozygosity. Two
   homozygous carriers would sit at the far end of PC1 with low
   heterozygosity.
-- **Panel C.** A gradual decay over tens of Mb fits parental haplotypes
+- **Panel E.** A gradual decay over tens of Mb fits parental haplotypes
   that have had one generation of recombination, and argues against an
   inversion. Because the block is this long, a carrier-frequency
   difference cannot be localised to a gene.
@@ -2684,7 +2759,7 @@ Reading it:
   region was chosen because CONROD stood out), so report it as
   descriptive.
 
-## Supplement: PCA of outlier loci
+## Figure S3 — PCA of outlier loci
 
 Four panels, one per outlier set: (A) LFMM2 (all three models), (B)
 OutFLANK, (C) union, (D) LFMM2 ∩ OutFLANK. Reuses the dudi.pca and
@@ -2727,13 +2802,13 @@ pca.panel <- function(x, title, n) {
 fig.s.pca <- wrap_plots(Map(pca.panel, pca.sets, names(pca.sets), n.snps), ncol = 2) +
   plot_layout(guides = "collect") & theme(legend.position = "bottom")
 
-open.png("figures/Figure.S.outlier.PCA.png", width = 8, height = 8, res = 300)
+open.png("figures/FigureS3.png", width = 8, height = 8, res = 300)
 print(fig.s.pca)
 invisible(dev.off())
 fig.s.pca
 ```
 
-![](Analysis_files/figure-gfm/unnamed-chunk-110-1.png)<!-- -->
+![](Analysis_files/figure-gfm/unnamed-chunk-111-1.png)<!-- -->
 
 # Gene Ontology Enrichment Analysis — Combined Outliers (LFMM2 ∪ OutFLANK)
 
@@ -3136,7 +3211,7 @@ merged_out_genes <- unique(merged_out_genes)
 write.csv(merged_out_genes, "analysis/GO/ROD_OUT_GO_en_sig_gene.csv")
 ```
 
-### Plot GO enrichment
+### Figure S5 — GO enrichment, union of outliers
 
 In every GO plot the y-axis is -log<sub>10</sub> of the Fisher p-value,
 so the dashed line marks p = 0.01 and the solid line p = 0.001. The axis
@@ -3159,10 +3234,10 @@ GO_plot <- ggplot(merged_out_genes, aes(x = Term, y = -log10(Fisher), size = pro
 GO_plot
 ```
 
-![](Analysis_files/figure-gfm/unnamed-chunk-137-1.png)<!-- -->
+![](Analysis_files/figure-gfm/unnamed-chunk-138-1.png)<!-- -->
 
 ``` r
-png(filename = "figures/GO_enrichment_plot.png",
+png(filename = "figures/FigureS5.png",
     type = "cairo",
     width = 2000,
     height = 2000,
@@ -3170,407 +3245,6 @@ png(filename = "figures/GO_enrichment_plot.png",
     bg = "transparent")
 
 print(GO_plot)
-dev.off()
-```
-
-    ## png 
-    ##   2
-
-# Gene Ontology Enrichment Analysis — Overlapping Outliers Only (LFMM2 ∩ OutFLANK)
-
-Original analysis by Amy Zyck, edits by JBP
-
-This section mirrors the GO enrichment analysis above but restricts
-candidate loci to SNPs identified as outliers by **both** LFMM2 and
-OutFLANK (i.e., the intersection). This allows a direct comparison of
-enriched terms between the union set and the high-confidence overlap
-set.
-
-## Identifying genes for overlapping candidate loci
-
-``` bash
-source activate ROD_CADO
-cd ./analysis/GO
-
-# Use the overlapping outlier BED already generated above
-bedtools intersect -wb -a ../outlier_detection/results/outliers_overlap_lfmm2_outflank.bed -b ../../other_files/sorted.ref3.0.gene.bed | grep -oh "gene=LOC.*;g" | sed 's/gene=//g' | sed 's/;g//g' | sort | uniq > Sig.gene.ROD.CADO.overlap.LOC
-
-cat Sig.gene.ROD.CADO.overlap.LOC | wc -l
-```
-
-### Extract GO terms for overlapping candidate genes
-
-``` bash
-cd ./analysis/GO
-
-grep -F -f Sig.gene.ROD.CADO.overlap.LOC gene2go_full.tab > ROD_overlap_genes_GO.tab
-
-# Add header
-awk 'BEGIN {print "gene_name\tGeneOntologyIDs"} {print}' ROD_overlap_genes_GO.tab > ROD_overlap_genes_GO_head.tab
-```
-
-### Load gene-to-GO data for overlapping outliers
-
-``` r
-overlap_gene2go <- read.delim("analysis/GO/ROD_overlap_genes_GO_head.tab", sep="\t")
-```
-
-### Prepare gene list for TopGO
-
-``` r
-overlap_cand_genes <- as.character(unique(overlap_gene2go$gene_name))
-overlap_GeneList <- factor(as.integer(all_genes %in% overlap_cand_genes))
-names(overlap_GeneList) <- all_genes
-```
-
-### Biological Processes
-
-``` r
-GO_OV_BP <- new("topGOdata", ontology="BP", gene2GO=gene2go_topgo, allGenes=overlap_GeneList, annot = annFUN.gene2GO, geneSel=topDiffGenes)
-```
-
-    ## 
-    ## Building most specific GOs .....
-
-    ##  ( 2574 GO terms found. )
-
-    ## 
-    ## Build GO DAG topology ..........
-
-    ##  ( 5039 GO terms and 10539 relations. )
-
-    ## 
-    ## Annotating nodes ...............
-
-    ##  ( 14790 genes annotated to the GO terms. )
-
-``` r
-GO_OV_BP_FE <- runTest(GO_OV_BP, algorithm="weight01", statistic="fisher")
-```
-
-    ## 
-    ##           -- Weight01 Algorithm -- 
-    ## 
-    ##       the algorithm is scoring 440 nontrivial nodes
-    ##       parameters: 
-    ##           test statistic: fisher
-
-    ## 
-    ##   Level 17:  1 nodes to be scored    (0 eliminated genes)
-
-    ## 
-    ##   Level 16:  2 nodes to be scored    (0 eliminated genes)
-
-    ## 
-    ##   Level 15:  7 nodes to be scored    (4 eliminated genes)
-
-    ## 
-    ##   Level 14:  6 nodes to be scored    (4 eliminated genes)
-
-    ## 
-    ##   Level 13:  6 nodes to be scored    (28 eliminated genes)
-
-    ## 
-    ##   Level 12:  6 nodes to be scored    (114 eliminated genes)
-
-    ## 
-    ##   Level 11:  9 nodes to be scored    (136 eliminated genes)
-
-    ## 
-    ##   Level 10:  17 nodes to be scored   (365 eliminated genes)
-
-    ## 
-    ##   Level 9:   30 nodes to be scored   (1435 eliminated genes)
-
-    ## 
-    ##   Level 8:   38 nodes to be scored   (3253 eliminated genes)
-
-    ## 
-    ##   Level 7:   58 nodes to be scored   (4228 eliminated genes)
-
-    ## 
-    ##   Level 6:   76 nodes to be scored   (5513 eliminated genes)
-
-    ## 
-    ##   Level 5:   88 nodes to be scored   (7478 eliminated genes)
-
-    ## 
-    ##   Level 4:   52 nodes to be scored   (11451 eliminated genes)
-
-    ## 
-    ##   Level 3:   32 nodes to be scored   (13365 eliminated genes)
-
-    ## 
-    ##   Level 2:   11 nodes to be scored   (14275 eliminated genes)
-
-    ## 
-    ##   Level 1:   1 nodes to be scored    (14564 eliminated genes)
-
-``` r
-GO_OV_BP_En <- GenTable(GO_OV_BP, Fisher = GO_OV_BP_FE, orderBy = "Fisher", topNodes = 100, numChar = 100)
-GO_OV_BP_En$Fisher <- as.numeric(GO_OV_BP_En$Fisher)
-GO_OV_BP_En_sig <- GO_OV_BP_En[GO_OV_BP_En$Fisher < 0.05,]
-```
-
-``` r
-overlap_gene2go_sep <- overlap_gene2go %>%
-  separate_rows(GeneOntologyIDs, sep = ";")
-overlap_gene2go_sep$GeneOntologyIDs <- trimws(overlap_gene2go_sep$GeneOntologyIDs)
-GO_OV_BP_En_sig$GO.ID <- trimws(GO_OV_BP_En_sig$GO.ID)
-
-GO_OV_BP_En_sig_gene <- overlap_gene2go_sep %>%
-  left_join(GO_OV_BP_En_sig, by = c("GeneOntologyIDs" = "GO.ID")) %>%
-  na.omit()
-GO_OV_BP_En_sig_gene$ontology <- "Biological Processes"
-```
-
-### Cellular Components
-
-``` r
-GO_OV_CC <- new("topGOdata", ontology="CC", gene2GO=gene2go_topgo, allGenes=overlap_GeneList, annot = annFUN.gene2GO, geneSel=topDiffGenes)
-```
-
-    ## 
-    ## Building most specific GOs .....
-
-    ##  ( 836 GO terms found. )
-
-    ## 
-    ## Build GO DAG topology ..........
-
-    ##  ( 1100 GO terms and 1907 relations. )
-
-    ## 
-    ## Annotating nodes ...............
-
-    ##  ( 13587 genes annotated to the GO terms. )
-
-``` r
-GO_OV_CC_FE <- runTest(GO_OV_CC, algorithm="weight01", statistic="fisher")
-```
-
-    ## 
-    ##           -- Weight01 Algorithm -- 
-    ## 
-    ##       the algorithm is scoring 102 nontrivial nodes
-    ##       parameters: 
-    ##           test statistic: fisher
-
-    ## 
-    ##   Level 12:  1 nodes to be scored    (0 eliminated genes)
-
-    ## 
-    ##   Level 11:  2 nodes to be scored    (0 eliminated genes)
-
-    ## 
-    ##   Level 10:  4 nodes to be scored    (10 eliminated genes)
-
-    ## 
-    ##   Level 9:   7 nodes to be scored    (18 eliminated genes)
-
-    ## 
-    ##   Level 8:   10 nodes to be scored   (60 eliminated genes)
-
-    ## 
-    ##   Level 7:   9 nodes to be scored    (175 eliminated genes)
-
-    ## 
-    ##   Level 6:   14 nodes to be scored   (1229 eliminated genes)
-
-    ## 
-    ##   Level 5:   20 nodes to be scored   (1986 eliminated genes)
-
-    ## 
-    ##   Level 4:   17 nodes to be scored   (5861 eliminated genes)
-
-    ## 
-    ##   Level 3:   15 nodes to be scored   (7846 eliminated genes)
-
-    ## 
-    ##   Level 2:   2 nodes to be scored    (10919 eliminated genes)
-
-    ## 
-    ##   Level 1:   1 nodes to be scored    (13577 eliminated genes)
-
-``` r
-GO_OV_CC_En <- GenTable(GO_OV_CC, Fisher = GO_OV_CC_FE, orderBy = "Fisher", topNodes = 100, numChar = 100)
-GO_OV_CC_En$Fisher <- as.numeric(GO_OV_CC_En$Fisher)
-GO_OV_CC_En_sig <- GO_OV_CC_En[GO_OV_CC_En$Fisher < 0.05,]
-```
-
-``` r
-GO_OV_CC_En_sig$GO.ID <- trimws(GO_OV_CC_En_sig$GO.ID)
-
-GO_OV_CC_En_sig_gene <- overlap_gene2go_sep %>%
-  left_join(GO_OV_CC_En_sig, by = c("GeneOntologyIDs" = "GO.ID")) %>%
-  na.omit()
-GO_OV_CC_En_sig_gene$ontology <- "Cellular Components"
-```
-
-### Molecular Functions
-
-``` r
-GO_OV_MF <- new("topGOdata", ontology="MF", gene2GO=gene2go_topgo, allGenes=overlap_GeneList, annot = annFUN.gene2GO, geneSel=topDiffGenes)
-```
-
-    ## 
-    ## Building most specific GOs .....
-
-    ##  ( 1947 GO terms found. )
-
-    ## 
-    ## Build GO DAG topology ..........
-
-    ##  ( 2520 GO terms and 3296 relations. )
-
-    ## 
-    ## Annotating nodes ...............
-
-    ##  ( 19619 genes annotated to the GO terms. )
-
-``` r
-GO_OV_MF_FE <- runTest(GO_OV_MF, algorithm="weight01", statistic="fisher")
-```
-
-    ## 
-    ##           -- Weight01 Algorithm -- 
-    ## 
-    ##       the algorithm is scoring 153 nontrivial nodes
-    ##       parameters: 
-    ##           test statistic: fisher
-
-    ## 
-    ##   Level 10:  2 nodes to be scored    (0 eliminated genes)
-
-    ## 
-    ##   Level 9:   5 nodes to be scored    (0 eliminated genes)
-
-    ## 
-    ##   Level 8:   9 nodes to be scored    (467 eliminated genes)
-
-    ## 
-    ##   Level 7:   12 nodes to be scored   (1886 eliminated genes)
-
-    ## 
-    ##   Level 6:   26 nodes to be scored   (2513 eliminated genes)
-
-    ## 
-    ##   Level 5:   35 nodes to be scored   (5649 eliminated genes)
-
-    ## 
-    ##   Level 4:   32 nodes to be scored   (8181 eliminated genes)
-
-    ## 
-    ##   Level 3:   23 nodes to be scored   (10925 eliminated genes)
-
-    ## 
-    ##   Level 2:   8 nodes to be scored    (12916 eliminated genes)
-
-    ## 
-    ##   Level 1:   1 nodes to be scored    (18527 eliminated genes)
-
-``` r
-GO_OV_MF_En <- GenTable(GO_OV_MF, Fisher = GO_OV_MF_FE, orderBy = "Fisher", topNodes = 100, numChar = 100)
-GO_OV_MF_En$Fisher <- as.numeric(GO_OV_MF_En$Fisher)
-GO_OV_MF_En_sig <- GO_OV_MF_En[GO_OV_MF_En$Fisher < 0.05,]
-```
-
-``` r
-GO_OV_MF_En_sig$GO.ID <- trimws(GO_OV_MF_En_sig$GO.ID)
-
-GO_OV_MF_En_sig_gene <- overlap_gene2go_sep %>%
-  left_join(GO_OV_MF_En_sig, by = c("GeneOntologyIDs" = "GO.ID")) %>%
-  na.omit()
-GO_OV_MF_En_sig_gene$ontology <- "Molecular Functions"
-```
-
-### Combine all ontologies
-
-``` r
-GO_OV_En_sig_gene <- rbind(GO_OV_BP_En_sig_gene, GO_OV_CC_En_sig_gene, GO_OV_MF_En_sig_gene)
-
-merged_overlap_genes <- GO_OV_En_sig_gene %>%
-  mutate(prop.sig.genes = Significant / Annotated)
-merged_overlap_genes <- unique(merged_overlap_genes)
-
-write.csv(merged_overlap_genes, "analysis/GO/ROD_OVERLAP_GO_en_sig_gene.csv")
-```
-
-### Plot GO enrichment — overlapping outliers only
-
-``` r
-GO_plot_overlap <- ggplot(merged_overlap_genes, aes(x = Term, y = -log10(Fisher), size = prop.sig.genes, fill = -log10(Fisher))) +
-  expand_limits(y = c(1, 3)) +
-  geom_hline(yintercept = -log10(0.01), linetype = "longdash", colour = "black", linewidth = .6) +
-  geom_hline(yintercept = -log10(0.001), linetype = "solid", colour = "black", linewidth = .6) +
-  geom_point(shape = 21) +
-  scale_size(range = c(2, 12)) +
-  scale_fill_continuous(low = "#1AD3D1FF", high = "#4686FBFF") +
-  xlab('') +
-  ylab('Enrichment score (-log10 p)') +
-  theme_bw() +
-  facet_grid(vars(ontology), scales = "free", space = "free_y") +
-  coord_flip()
-
-GO_plot_overlap
-```
-
-![](Analysis_files/figure-gfm/unnamed-chunk-150-1.png)<!-- -->
-
-``` r
-png(filename = "figures/GO_enrichment_overlap_plot.png",
-    type = "cairo",
-    width = 2000,
-    height = 2000,
-    res = 200,
-    bg = "transparent")
-print(GO_plot_overlap)
-dev.off()
-```
-
-    ## png 
-    ##   2
-
-## Side-by-side comparison: Combined vs. Overlapping outliers
-
-To directly compare enriched GO terms between the two outlier sets, we
-add a grouping label to each dataset and bind them together.
-
-``` r
-merged_out_genes$outlier_set    <- "Combined (LFMM2 \u222a OutFLANK)"
-merged_overlap_genes$outlier_set <- "Overlap (LFMM2 \u2229 OutFLANK)"
-
-GO_comparison <- bind_rows(merged_out_genes, merged_overlap_genes)
-```
-
-``` r
-GO_comparison_plot <- ggplot(GO_comparison, aes(x = Term, y = -log10(Fisher), size = prop.sig.genes, fill = -log10(Fisher))) +
-  expand_limits(y = c(1, 3)) +
-  geom_hline(yintercept = -log10(0.01), linetype = "longdash", colour = "black", linewidth = .6) +
-  geom_hline(yintercept = -log10(0.001), linetype = "solid", colour = "black", linewidth = .6) +
-  geom_point(shape = 21) +
-  scale_size(range = c(2, 12)) +
-  scale_fill_continuous(low = "#1AD3D1FF", high = "#4686FBFF") +
-  xlab('') +
-  ylab('Enrichment score (-log10 p)') +
-  theme_bw() +
-  facet_grid(vars(ontology, outlier_set), scales = "free", space = "free_y") +
-  coord_flip() +
-  theme(strip.text.y = element_text(angle = 0, size = 8))
-
-GO_comparison_plot
-```
-
-![](Analysis_files/figure-gfm/unnamed-chunk-153-1.png)<!-- -->
-
-``` r
-png(filename = "figures/GO_enrichment_comparison_plot.png",
-    type = "cairo",
-    width = 3000,
-    height = 2500,
-    res = 200,
-    bg = "transparent")
-print(GO_comparison_plot)
 dev.off()
 ```
 
@@ -4429,7 +4103,7 @@ intersect(go.terms$Combined, single.terms)
 
     ## character(0)
 
-## Plot enrichment per model
+## Figure 4 — GO enrichment per LFMM2 model
 
 Same layout as the union plot, with one facet row per ontology and
 model.
@@ -4452,7 +4126,7 @@ if (!is.null(go.model.all)) {
     coord_flip() +
     theme(strip.text.y = element_text(angle = 0, size = 8))
 
-  png(filename = "figures/GO_enrichment_per_model_plot.png",
+  png(filename = "figures/Figure4.png",
       type = "cairo",
       width = 3000,
       height = 2500,
