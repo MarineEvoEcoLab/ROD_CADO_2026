@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 
-# Version 2.8 for use with large genome resequencing projects, specifically the eastern oyster
+# Version 2.9 for use with large genome resequencing projects, specifically the eastern oyster
+# 2.9 adds a per-allele strand filter before variants are decomposed into SNPs and INDels
 
 export LC_ALL=en_US.UTF-8
 export SHELL=bash
@@ -163,6 +164,34 @@ OLD=$( cat list | parallel --no-notice -j $NumProc "bcftools view $PREFIX.{}.bcf
 NUMFIL=$(($OLD - $FILTERED))
 echo -e "Number of sites filtered based on allele balance at heterozygous loci, locus quality, and mapping quality / Depth\n" $NUMFIL "of" $OLD "\n"
 echo -e "Number of sites filtered based on allele balance at heterozygous loci, locus quality, and mapping quality / Depth\n" $NUMFIL "of" $OLD "\n" > $PREFIX.filterstats
+
+#Filters out sites where the reads supporting an alternate allele come from only one strand (sequencing artifacts)
+#Each alternate allele is tested on its own: records are split only to evaluate them, and the original record is dropped
+#when any SNP, MNP or complex allele has 20 or more supporting reads with fewer than 20% of them on the less common strand.
+#This has to happen before vcfallelicprimitives. After decomposition, SAF and SAR no longer describe the alleles in a record.
+#For whole genome data only. Do not use with RAD data, where reads come from one strand by design.
+strand_filter(){
+	IN=$2.$1.temp.bcf
+	SB='(INFO/SAF+INFO/SAR)>=20 && (INFO/SAF/(INFO/SAF+INFO/SAR)<0.2 || INFO/SAR/(INFO/SAF+INFO/SAR)<0.2) && INFO/TYPE!="ins" && INFO/TYPE!="del"'
+	bcftools norm -m -any -O b -o $2.$1.split.bcf $IN 2>/dev/null
+	bcftools query -i "$SB" -f '%CHROM\t%POS\n' $2.$1.split.bcf | sort -u > $2.$1.strand.fail
+	rm $2.$1.split.bcf
+	if [ -s $2.$1.strand.fail ]; then
+		bcftools view -T ^$2.$1.strand.fail $IN -O b -o $2.$1.sb.temp.bcf && mv $2.$1.sb.temp.bcf $IN
+	fi
+	}
+
+export -f strand_filter
+
+cat list | parallel --env strand_filter --no-notice -j $NumProc "strand_filter {} $PREFIX"
+
+FILTEREDSB=$( cat list | parallel --no-notice -j $NumProc "bcftools view $PREFIX.{}.temp.bcf | mawk '$AWK2' | wc -l" | mawk '{sum = sum + $1} END {print sum}' )
+NUMSB=$(($FILTERED - $FILTEREDSB))
+echo -e "Number of additional sites filtered because an alternate allele was supported by reads from only one strand\n" $NUMSB "of" $FILTERED "\n"
+echo -e "Number of additional sites filtered because an alternate allele was supported by reads from only one strand\n" $NUMSB "of" $FILTERED "\n" >> $PREFIX.filterstats
+FILTERED=$FILTEREDSB
+cat $PREFIX.*.strand.fail > $PREFIX.strandloci
+rm $PREFIX.*.strand.fail
 
 if [ "$PE" != "yes" ]; then
 	FILTERED2=$(cat list | parallel --no-notice -j $NumProc "bcftools view $PREFIX.{}.temp.bcf | vcffilter -f 'PAIRED > 0.05 & PAIREDR > 0.05 & PAIREDR / PAIRED < 5 & PAIREDR / PAIRED > 0.05 | PAIRED < 0.05 & PAIREDR < 0.05' -s | mawk '$AWK2' | wc -l " | mawk '{sum = sum + $1} END {print sum}' )
@@ -487,6 +516,8 @@ mv SNP.$PREFIX.*.*.FIL.vcf.gz ./filtered
 
 ls $PREFIX.DEPTH $PREFIX.lo* $PREFIX.site.depth meandepthpersite | parallel --no-notice -j $NumProc gzip {}
 mv $PREFIX.DEPTH.gz $PREFIX.lo* $PREFIX.site.depth.gz meandepthpersite.gz  ./metrics
+gzip $PREFIX.strandloci
+mv $PREFIX.strandloci.gz ./metrics
 cat $PREFIX.*.ldepth.gz > $PREFIX.ldepth.gz 
 mv $PREFIX.ldepth.gz ./metrics
 rm $PREFIX.*.ldepth.gz
