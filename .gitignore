@@ -26,3 +26,4 @@ strand_filtered/analysis/figure2/*.focal.*
 strand_filtered/analysis/figure2/focal_bins.bed
 strand_filtered/analysis/figure2/regions.bed
 strand_filtered/analysis/figure2/focal_fst_persnp.txt
+strand_filtered_postsplit/

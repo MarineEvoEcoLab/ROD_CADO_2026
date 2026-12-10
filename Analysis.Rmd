@@ -2613,71 +2613,100 @@ the two sets of results differ only in the filter and sit side by side.
 
 ## The filter
 
-A site is dropped when it has at least 20 alternate-allele reads across the 80 animals and
-fewer than 20% of them fall on the less common strand (`SAF` and `SAR` in the freebayes INFO
-field).
+An alternate allele fails when it has at least 20 supporting reads across the 80 animals and
+fewer than 20% of them are on the less common strand (`SAF` and `SAR` in the freebayes INFO
+field). A record is dropped when any of its SNP, MNP or complex alleles fails. Insertions and
+deletions on their own are not tested.
 
-* On the 115 LFMM2 outliers it removes 101: 97 of the 99 one-strand sites, and 4 of the 10
-  that had too few reads in the four animals to classify. It keeps all 6 outliers that have
-  alternate reads on both strands.
-* In a 100 kb control region (NC_035787.1:1,000,000-1,100,000) it removes 1.0% of sites.
-* Genome-wide it removes 74,235 of 15,536,892 sites (0.48%).
-* This version of the filter runs after variants have been split into SNPs
-  (`vcfallelicprimitives` in `PVCF_filter.sh`). At that point `SAF` and `SAR` no longer
-  describe every SNP: where a complex variant was split, a SNP can carry the counts of a
-  different allele. Two of the 99 one-strand outliers were kept for that reason
-  (NC_035781.1:23207559 and NC_035783.1:40836404).
+The filter is part of `scripts/PVCF_filter.sh` from version 2.9. It runs after the
+allele-balance filter and before variants are split into SNPs (`vcfallelicprimitives`). It has
+to run before the split. Afterwards `SAF` and `SAR` no longer describe every SNP, because a SNP
+that came out of a complex variant can carry the counts of a different allele.
 
-### The filter moved into PVCF_filter.sh (2026-12-10)
+* Tested before use on the pre-split chunk files with `scripts/strand_prefilter_test.sh`, which
+  changes nothing. The records holding 104 of the 115 LFMM2 outliers are dropped: all 99
+  one-strand outliers, 4 of the 10 that could not be classified, and one of the 6 with reads on
+  both strands (NC_035786.1:40273766).
+* In a 100 kb control region (NC_035787.1:1,000,000-1,100,000), 61 of the 3,334 SNPs in the
+  final VCF sit in a dropped record (1.8%).
+* An earlier version of this section applied the same rule after the split, with
+  `bcftools view -e` on the final VCF. It removed 101 of the 115 outliers and 74,235 of
+  15,536,892 sites (0.48%), and it kept two one-strand outliers (NC_035781.1:23207559 and
+  NC_035783.1:40836404) for the reason above. It is no longer used. That chunk is in commit
+  `85c512f`.
 
-Version 2.9 of `scripts/PVCF_filter.sh` applies the same rule before the split. Each alternate
-allele is tested on its own, and the whole record is dropped when any SNP, MNP or complex
-allele meets the rule.
+## Run the strand-filtered SNP filtering (PVCF_filter.sh 2.9)
 
-* Tested on the pre-split chunk files with `scripts/strand_prefilter_test.sh` (it changes
-  nothing): the records holding 104 of the 115 LFMM2 outliers are dropped. That is all 99
-  one-strand outliers, the same 4 unclassified ones, and one of the 6 with reads on both strands
-  (NC_035786.1:40273766).
-* In the control region, 61 of the 3,334 SNPs in the final VCF sit in a dropped record (1.8%).
-* The filtering has not been re-run with version 2.9 yet. Until it is, `strand_filtered/`
-  uses the post-split file made below. After the re-run, point the link in
-  `strand_filtered/analysis/raw.vcf/filtered/` at the new `SNP.TRSdp10g1.FIL.vcf.gz` and
-  repeat the two steps under it.
+The filtering is run again from the raw calls, inside `strand_filtered/`. That folder mirrors
+the repository root: its own `analysis/` and `figures/`, and links to the shared inputs. The
+main `analysis/raw.vcf/` is only read, so the `NSB` files and everything made from them stay as
+they are. Inside `strand_filtered/` the files have the plain names (`SNP.TRSdp10g1.FIL.vcf.gz`,
+no `NSB`).
 
-## Set up the parallel folder and apply the filter
+Do the three chunks in order, from the repository root, after `git pull`.
 
-`strand_filtered/` mirrors the repository root: its own `analysis/` and `figures/`, and links
-to the shared inputs. Inside it the filtered VCF is linked as `SNP.TRSdp10g1.FIL.vcf.gz`, with no
-`NSB` in the name. The chunks are run there from a copy of this file in which the `NSB` names
-above this section are switched to those names (next chunk).
+**Step 1. Check the inputs and build the folder (a minute).** Each of the three checks has to
+print something. If one prints nothing, stop there.
 
 ```{bash eval=FALSE}
 source activate ROD_CADO
+ROOT=$(pwd)                                             # the repository root
 
-# --- the filter (run from the repository root) -------------------------------------------
-cd ./analysis/raw.vcf/filtered
-SB='(INFO/SAF+INFO/SAR)>=20 && (INFO/SAF/(INFO/SAF+INFO/SAR)<0.2 || INFO/SAR/(INFO/SAF+INFO/SAR)<0.2)'
-bcftools view -H --threads 16 SNP.TRSdp10g1NSB.FIL.vcf.gz | wc -l              # 15,536,892 sites
-bcftools view -H --threads 16 -i "$SB" SNP.TRSdp10g1NSB.FIL.vcf.gz | wc -l     # 74,235 meet the rule
-bcftools view --threads 24 -e "$SB" -O z -o SNP.TRSdp10g1sb.FIL.vcf.gz SNP.TRSdp10g1NSB.FIL.vcf.gz
-bcftools view -H --threads 16 SNP.TRSdp10g1sb.FIL.vcf.gz | wc -l            # expect 15,462,657
-cd ../../..
+# checks
+grep -m1 "Version 2.9" scripts/PVCF_filter.sh           # the script with the strand filter
+ls analysis/raw.vcf/raw/raw.* | wc -l                   # raw call files; must not be 0
+ls -l analysis/raw.vcf/filter.set                       # the sample list the script reads
 
-# --- the parallel folder -----------------------------------------------------------------
-mkdir -p strand_filtered/analysis/raw.vcf/filtered strand_filtered/analysis/GO strand_filtered/figures
+# a strand_filtered/ made with the earlier, post-split version of this section is set aside
+[ -L strand_filtered/analysis/raw.vcf/filtered/SNP.TRSdp10g1.FIL.vcf.gz ] && mv strand_filtered strand_filtered_postsplit
+
+# the parallel folder
+mkdir -p strand_filtered/analysis/raw.vcf strand_filtered/analysis/GO strand_filtered/figures
 cd strand_filtered
 for f in other_files data scripts treat_popmap; do
   [ -e ../$f ] && [ ! -e $f ] && ln -s ../$f $f
 done
-cp -n ../analysis/popmap analysis/popmap                          # used by the OutFLANK popmap chunk
-cp -n ../analysis/GO/gene2go_full.tab analysis/GO/                # GO annotation does not depend on the VCF
+cp -n ../analysis/popmap analysis/popmap                # used by the OutFLANK popmap chunk
+cp -n ../analysis/GO/gene2go_full.tab analysis/GO/      # GO annotation does not depend on the VCF
 
-# filtered VCF under the name the copy of this file expects, then the same two steps as "SNP filtering"
-cd analysis/raw.vcf/filtered
-ln -s ../../../../analysis/raw.vcf/filtered/SNP.TRSdp10g1sb.FIL.vcf.gz SNP.TRSdp10g1.FIL.vcf.gz
+# what the filtering script needs in its working folder: the raw call files and the sample list
+cd analysis/raw.vcf
+ln -sf $ROOT/analysis/raw.vcf/raw/raw.* .
+cp $ROOT/analysis/raw.vcf/filter.set .
+ls raw.* | wc -l                                        # same count as above
+```
+
+**Step 2. Run the filtering (long).** This is the same call as in *SNP filtering* above, in
+the new folder. It redoes every filter, so allow as long as the first run took. Run it in
+`screen` or `tmux`.
+
+```{bash eval=FALSE}
+source activate ROD_CADO
+cd strand_filtered/analysis/raw.vcf
+../../scripts/PVCF_filter.sh TRS 36 2>&1 | tee PVCF_filter.strand.log
+
+# how many sites the strand filter removed
+grep -A1 "only one strand" filtered/TRS.TRSdp5g75.nDNA.filterstats
+```
+
+**Step 3. Make the analysis files and check them (about as long as these steps took the first
+time).** These are the three commands of *SNP filtering*, with the plain file names.
+
+```{bash eval=FALSE}
+source activate ROD_CADO
+cd strand_filtered/analysis/raw.vcf/filtered
+vcftools --gzvcf SNP.TRS.TRSdp5g75.nDNA.g1.maf01.FIL.vcf.gz --minDP 10 --recode --recode-INFO-all --stdout | vcftools --vcf - --max-missing 1.0 --maf 0.01 --recode --recode-INFO-all --stdout | bcftools view --threads 24 -O z -o SNP.TRSdp10g1.FIL.vcf.gz
 bcftools view --threads 40 -m2 -M2 -O z -o SNP.TRSdp10g1max2alleles.FIL.vcf.gz SNP.TRSdp10g1.FIL.vcf.gz
 plink2 --allow-extra-chr --make-bed --out TRSdp10g1.FIL --vcf SNP.TRSdp10g1max2alleles.FIL.vcf.gz
+
+# checks
+bcftools view -H --threads 16 SNP.TRSdp10g1.FIL.vcf.gz | wc -l                                  # fewer than the 15,536,892 in the NSB file
+bcftools view -H -t NC_035783.1:40836402-40836404 SNP.TRSdp10g1.FIL.vcf.gz | wc -l              # expect 0: the two artifact SNPs examined read by read
 ```
+
+If step 2 stops early or the first check in step 3 prints 0, look at
+`strand_filtered/analysis/raw.vcf/PVCF_filter.strand.log` and at
+`TRS.TRSdp5g75.nDNA.filter.errors` in the same folder before running anything else.
 
 ## Make the working copy
 
@@ -2699,8 +2728,8 @@ directory. Take the chunks from the copy, `Analysis_strand_filtered.Rmd`. Apart 
 names, nothing in them changes. Some `eval=FALSE` chunks need files that evaluated
 chunks write, so work down the document in order the first time, then knit.
 
-Skip in `strand_filtered/`: SNP calling, SNP filtering, the `vkrc` environment set-up, and the
-GO annotation download and gene-to-GO mapping.
+Skip in `strand_filtered/`: SNP calling, SNP filtering (done in the three steps above), the
+`vkrc` environment set-up, and the GO annotation download and gene-to-GO mapping.
 
 Run by hand, in this order (the `eval=FALSE` chunks):
 
