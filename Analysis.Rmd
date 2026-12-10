@@ -16,7 +16,8 @@ This scripts assumes the directory structure of the github repository and that a
 Analyses that are no longer part of the pipeline are kept, unevaluated, in `Archive.Rmd`.
 
 The last section, *Strand-bias artifact: filter and re-analysis*, applies a strand filter and
-repeats every analysis on the filtered calls in `strand_filtered/`.
+repeats every analysis on the filtered calls in `strand_filtered/`. Everything before it runs on
+the calls with no strand-bias filter, whose file names carry `NSB`.
 
 ```{r}
 library(OutFLANK)
@@ -174,11 +175,14 @@ cd ./analysis
 source activate ROD_CADO
 
 cd ./analysis/raw.vcf
+# NSB = no strand-bias filter. The NSB files below were made with version 2.8 of PVCF_filter.sh
+# (git show 9a3a169:scripts/PVCF_filter.sh). Version 2.9 adds a strand filter before variants are
+# split into SNPs; its output is for the strand-filtered analysis in the last section.
 ../../scripts/PVCF_filter.sh TRS 36
 cd filtered
-vcftools --gzvcf SNP.TRS.TRSdp5g75.nDNA.g1.maf01.FIL.vcf.gz --minDP 10 --recode --recode-INFO-all --stdout | vcftools --vcf - --max-missing 1.0 --maf 0.01 --recode --recode-INFO-all --stdout | bcftools view --threads 24 -O z -o SNP.TRSdp10g1.FIL.vcf.gz
-bcftools view --threads 40 -m2 -M2 -O z -o SNP.TRSdp10g1max2alleles.FIL.vcf.gz SNP.TRSdp10g1.FIL.vcf.gz
-plink2 --allow-extra-chr --make-bed --out TRSdp10g1.FIL --vcf SNP.TRSdp10g1max2alleles.FIL.vcf.gz
+vcftools --gzvcf SNP.TRS.TRSdp5g75.nDNA.g1.maf01.FIL.vcf.gz --minDP 10 --recode --recode-INFO-all --stdout | vcftools --vcf - --max-missing 1.0 --maf 0.01 --recode --recode-INFO-all --stdout | bcftools view --threads 24 -O z -o SNP.TRSdp10g1NSB.FIL.vcf.gz
+bcftools view --threads 40 -m2 -M2 -O z -o SNP.TRSdp10g1NSBmax2alleles.FIL.vcf.gz SNP.TRSdp10g1NSB.FIL.vcf.gz
+plink2 --allow-extra-chr --make-bed --out TRSdp10g1.FIL --vcf SNP.TRSdp10g1NSBmax2alleles.FIL.vcf.gz
 ```
 
 # Diversity Metrics
@@ -207,13 +211,13 @@ source activate ROD_CADO
 cd ./analysis/diversity_statistics/nd
 
 
-bcftools view --threads 20 ../../raw.vcf/filtered/SNP.TRSdp10g1.FIL.vcf.gz -S con-con.txt | vcftools --vcf - --window-pi 10000 --out con-con
+bcftools view --threads 20 ../../raw.vcf/filtered/SNP.TRSdp10g1NSB.FIL.vcf.gz -S con-con.txt | vcftools --vcf - --window-pi 10000 --out con-con
 
-bcftools view --threads 20 ../../raw.vcf/filtered/SNP.TRSdp10g1.FIL.vcf.gz -S str-con.txt | vcftools --vcf - --window-pi 10000 --out str-con
+bcftools view --threads 20 ../../raw.vcf/filtered/SNP.TRSdp10g1NSB.FIL.vcf.gz -S str-con.txt | vcftools --vcf - --window-pi 10000 --out str-con
 
-bcftools view --threads 20 ../../raw.vcf/filtered/SNP.TRSdp10g1.FIL.vcf.gz -S con-rod.txt | vcftools --vcf - --window-pi 10000 --out con-rod
+bcftools view --threads 20 ../../raw.vcf/filtered/SNP.TRSdp10g1NSB.FIL.vcf.gz -S con-rod.txt | vcftools --vcf - --window-pi 10000 --out con-rod
 
-bcftools view --threads 20 ../../raw.vcf/filtered/SNP.TRSdp10g1.FIL.vcf.gz -S str-rod.txt | vcftools --vcf - --window-pi 10000 --out str-rod
+bcftools view --threads 20 ../../raw.vcf/filtered/SNP.TRSdp10g1NSB.FIL.vcf.gz -S str-rod.txt | vcftools --vcf - --window-pi 10000 --out str-rod
 
 ```
 
@@ -277,13 +281,13 @@ source activate ROD_CADO
 mkdir -p ./analysis/diversity_statistics/het
 cd ./analysis/diversity_statistics/het
 
-popStats -y GT --file <(bcftools view --threads 40 ../../raw.vcf/filtered/SNP.TRSdp10g1.FIL.vcf.gz) --target 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19 > CONCON.het &
+popStats -y GT --file <(bcftools view --threads 40 ../../raw.vcf/filtered/SNP.TRSdp10g1NSB.FIL.vcf.gz) --target 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19 > CONCON.het &
 
-popStats -y GT --file <(bcftools view --threads 40 ../../raw.vcf/filtered/SNP.TRSdp10g1.FIL.vcf.gz) --target 20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39 > STRCON.het &
+popStats -y GT --file <(bcftools view --threads 40 ../../raw.vcf/filtered/SNP.TRSdp10g1NSB.FIL.vcf.gz) --target 20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39 > STRCON.het &
 
-popStats -y GT --file <(bcftools view --threads 40 ../../raw.vcf/filtered/SNP.TRSdp10g1.FIL.vcf.gz) --target 40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59 > CONROD.het &
+popStats -y GT --file <(bcftools view --threads 40 ../../raw.vcf/filtered/SNP.TRSdp10g1NSB.FIL.vcf.gz) --target 40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59 > CONROD.het &
 
-popStats -y GT --file <(bcftools view --threads 40 ../../raw.vcf/filtered/SNP.TRSdp10g1.FIL.vcf.gz) --target 60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79 > STRROD.het
+popStats -y GT --file <(bcftools view --threads 40 ../../raw.vcf/filtered/SNP.TRSdp10g1NSB.FIL.vcf.gz) --target 60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79 > STRROD.het
 
 ```
 
@@ -377,13 +381,13 @@ source activate vkrc
 mkdir -p ./analysis/diversity_statistics/td
 cd ./analysis/diversity_statistics/td
 
-bcftools view --threads 20 ../../raw.vcf/filtered/SNP.TRSdp10g1.FIL.vcf.gz -S ../nd/con-con.txt | vk tajima 10000 10000 - > con-con.tajima &
+bcftools view --threads 20 ../../raw.vcf/filtered/SNP.TRSdp10g1NSB.FIL.vcf.gz -S ../nd/con-con.txt | vk tajima 10000 10000 - > con-con.tajima &
 
-bcftools view --threads 20 ../../raw.vcf/filtered/SNP.TRSdp10g1.FIL.vcf.gz -S ../nd/str-con.txt | vk tajima 10000 10000 - > str-con.tajima &
+bcftools view --threads 20 ../../raw.vcf/filtered/SNP.TRSdp10g1NSB.FIL.vcf.gz -S ../nd/str-con.txt | vk tajima 10000 10000 - > str-con.tajima &
 
-bcftools view --threads 20 ../../raw.vcf/filtered/SNP.TRSdp10g1.FIL.vcf.gz -S ../nd/con-rod.txt | vk tajima 10000 10000 - > con-rod.tajima &
+bcftools view --threads 20 ../../raw.vcf/filtered/SNP.TRSdp10g1NSB.FIL.vcf.gz -S ../nd/con-rod.txt | vk tajima 10000 10000 - > con-rod.tajima &
 
-bcftools view --threads 20 ../../raw.vcf/filtered/SNP.TRSdp10g1.FIL.vcf.gz -S ../nd/str-rod.txt | vk tajima 10000 10000 - > str-rod.tajima
+bcftools view --threads 20 ../../raw.vcf/filtered/SNP.TRSdp10g1NSB.FIL.vcf.gz -S ../nd/str-rod.txt | vk tajima 10000 10000 - > str-rod.tajima
 ```
 
 
@@ -584,7 +588,7 @@ mkdir -p ./analysis/outlier_detection
 cd ./analysis/outlier_detection
 pwd
 
-plink2 --vcf ../raw.vcf/filtered/SNP.TRSdp10g1.FIL.vcf.gz --allow-extra-chr --min-alleles 2 --max-alleles 2 --export A --out snp_rod
+plink2 --vcf ../raw.vcf/filtered/SNP.TRSdp10g1NSB.FIL.vcf.gz --allow-extra-chr --min-alleles 2 --max-alleles 2 --export A --out snp_rod
 cut -f7- snp_rod.raw | tail -n +2 | sed 's/NA/9/g' > snp_rod.lfmm
 rm snp_rod.raw
 ```
@@ -600,7 +604,7 @@ cp -f ../../other_files/strata_ROD_tab .
 source activate ROD_CADO
 cd ./analysis/outlier_detection
 
-bcftools view -m 2 -M 2 ../raw.vcf/filtered/SNP.TRSdp10g1.FIL.vcf.gz | bcftools query -f '%CHROM\t%POS\n'  > totalloci
+bcftools view -m 2 -M 2 ../raw.vcf/filtered/SNP.TRSdp10g1NSB.FIL.vcf.gz | bcftools query -f '%CHROM\t%POS\n'  > totalloci
 NUM=(`cat totalloci | wc -l`)
 paste <(seq 1 $NUM) totalloci > loci.plus.index
 ```
@@ -729,7 +733,7 @@ awk '{print $1 "\t" $2-1 "\t" $2}' ./results/all_lfmm2_outliers | bedtools sort 
 source activate ROD_CADO
 cd ./analysis/outlier_detection
 
-bcftools index --threads 20 ../raw.vcf/filtered/SNP.TRSdp10g1.FIL.vcf.gz
+bcftools index --threads 20 ../raw.vcf/filtered/SNP.TRSdp10g1NSB.FIL.vcf.gz
 ```
 
 # FST and OutFLANK
@@ -947,7 +951,7 @@ comm -12 ./FST/outliers_outflank_sorted.txt ./outlier_detection/results/outliers
 source activate ROD_CADO
 cd ./analysis/outlier_detection
 
-bcftools view --threads 20 -R ./results/outliers_lfmm2.bed ../raw.vcf/filtered/SNP.TRSdp10g1.FIL.vcf.gz > outliers_lfmm2_all.recode.vcf
+bcftools view --threads 20 -R ./results/outliers_lfmm2.bed ../raw.vcf/filtered/SNP.TRSdp10g1NSB.FIL.vcf.gz > outliers_lfmm2_all.recode.vcf
 
 ```
 
@@ -975,7 +979,7 @@ print(permanova_result_lfmm_all)
 source activate ROD_CADO
 cd ./analysis/FST
 
-bcftools view --threads 20 -R Outflank_outliers.bed ../raw.vcf/filtered/SNP.TRSdp10g1.FIL.vcf.gz > outliers_Outflank.recode.vcf
+bcftools view --threads 20 -R Outflank_outliers.bed ../raw.vcf/filtered/SNP.TRSdp10g1NSB.FIL.vcf.gz > outliers_Outflank.recode.vcf
 ```
 
 ### Load and analyze OutFLANK outliers
@@ -1005,7 +1009,7 @@ cd ./analysis
 # Merge LFMM2 and OutFLANK outlier BEDs, sort and deduplicate
 cat ./outlier_detection/results/outliers_lfmm2.bed ./FST/Outflank_outliers.bed | bedtools sort -i - | bedtools merge -i - > ./outlier_detection/results/outliers_lfmm2_outflank_combined.bed
 
-bcftools view --threads 20 -R ./outlier_detection/results/outliers_lfmm2_outflank_combined.bed ./raw.vcf/filtered/SNP.TRSdp10g1.FIL.vcf.gz -O v -o ./outlier_detection/outliers_combined.recode.vcf
+bcftools view --threads 20 -R ./outlier_detection/results/outliers_lfmm2_outflank_combined.bed ./raw.vcf/filtered/SNP.TRSdp10g1NSB.FIL.vcf.gz -O v -o ./outlier_detection/outliers_combined.recode.vcf
 ```
 
 ### Load and analyze combined outliers
@@ -1037,7 +1041,7 @@ bedtools intersect -a ./outlier_detection/results/outliers_lfmm2.bed -b ./FST/Ou
 
 wc -l ./outlier_detection/results/outliers_overlap_lfmm2_outflank.bed
 
-bcftools view --threads 20 -R ./outlier_detection/results/outliers_overlap_lfmm2_outflank.bed ./raw.vcf/filtered/SNP.TRSdp10g1.FIL.vcf.gz -O v -o ./outlier_detection/outliers_overlap.recode.vcf
+bcftools view --threads 20 -R ./outlier_detection/results/outliers_overlap_lfmm2_outflank.bed ./raw.vcf/filtered/SNP.TRSdp10g1NSB.FIL.vcf.gz -O v -o ./outlier_detection/outliers_overlap.recode.vcf
 ```
 
 ### Load and analyze overlapping outliers
@@ -1178,7 +1182,7 @@ gene.labels <- c(
 ## LFMM p-values
 
 The p-value vector is in the same SNP order as `totalloci` (both derive from the biallelic
-subset of `SNP.TRSdp10g1.FIL.vcf.gz`), which is the mapping the outlier-index chunks above
+subset of `SNP.TRSdp10g1NSB.FIL.vcf.gz`), which is the mapping the outlier-index chunks above
 already rely on.
 
 ```{r}
@@ -1255,7 +1259,7 @@ changes.**
 source activate ROD_CADO
 cd ./analysis/figure2
 
-VCF=../raw.vcf/filtered/SNP.TRSdp10g1.FIL.vcf.gz
+VCF=../raw.vcf/filtered/SNP.TRSdp10g1NSB.FIL.vcf.gz
 BIN=$(cat binsize.txt)   # set by the `binsize` variable in the R chunk above
 
 sort -k1,1 -k2,2n candidate_regions.bed | bedtools merge -i - > regions.bed
@@ -1644,7 +1648,7 @@ source activate ROD_CADO
 set -e
 W=5000; TAG=$((W / 1000))kb
 ROOT=$PWD
-VCF=$ROOT/analysis/raw.vcf/filtered/SNP.TRSdp10g1.FIL.vcf.gz
+VCF=$ROOT/analysis/raw.vcf/filtered/SNP.TRSdp10g1NSB.FIL.vcf.gz
 ND=$ROOT/analysis/diversity_statistics/nd
 HET=$ROOT/analysis/diversity_statistics/het
 FST=$ROOT/analysis/FST/pairwise
@@ -1834,7 +1838,7 @@ source activate ROD_CADO
 mkdir -p ./analysis/diversity_statistics/depth
 cd ./analysis/diversity_statistics/depth
 
-VCF=../../raw.vcf/filtered/SNP.TRSdp10g1.FIL.vcf.gz
+VCF=../../raw.vcf/filtered/SNP.TRSdp10g1NSB.FIL.vcf.gz
 bcftools query -l $VCF > samples.txt
 
 # per sample x 10 kb window: mean DP and number of sites with a DP call.
@@ -2588,8 +2592,8 @@ if (!is.null(go.model.all)) {
 
 # Strand-bias artifact: filter and re-analysis
 
-Added 2026-12-09. Everything above this heading was run on `SNP.TRSdp10g1.FIL.vcf.gz`, which
-has no strand filter. This section applies one and then repeats every analysis above on the
+Added 2026-12-09. Everything above this heading was run on `SNP.TRSdp10g1NSB.FIL.vcf.gz`, which
+has no strand filter (NSB: no strand-bias filter). This section applies one and then repeats every analysis above on the
 filtered calls. The repeat runs the same chunks in a parallel folder, `strand_filtered/`, so
 the two sets of results differ only in the filter and sit side by side.
 
@@ -2618,14 +2622,34 @@ field).
   alternate reads on both strands.
 * In a 100 kb control region (NC_035787.1:1,000,000-1,100,000) it removes 1.0% of sites.
 * Genome-wide it removes 74,235 of 15,536,892 sites (0.48%).
-* `SAF` and `SAR` hold one value per alternate allele. A record with several alternate
-  alleles is expected to be dropped when any one of them meets the rule (not verified).
+* This version of the filter runs after variants have been split into SNPs
+  (`vcfallelicprimitives` in `PVCF_filter.sh`). At that point `SAF` and `SAR` no longer
+  describe every SNP: where a complex variant was split, a SNP can carry the counts of a
+  different allele. Two of the 99 one-strand outliers were kept for that reason
+  (NC_035781.1:23207559 and NC_035783.1:40836404).
+
+### The filter moved into PVCF_filter.sh (2026-12-10)
+
+Version 2.9 of `scripts/PVCF_filter.sh` applies the same rule before the split. Each alternate
+allele is tested on its own, and the whole record is dropped when any SNP, MNP or complex
+allele meets the rule.
+
+* Tested on the pre-split chunk files with `scripts/strand_prefilter_test.sh` (it changes
+  nothing): the records holding 104 of the 115 LFMM2 outliers are dropped. That is all 99
+  one-strand outliers, the same 4 unclassified ones, and one of the 6 with reads on both strands
+  (NC_035786.1:40273766).
+* In the control region, 61 of the 3,334 SNPs in the final VCF sit in a dropped record (1.8%).
+* The filtering has not been re-run with version 2.9 yet. Until it is, `strand_filtered/`
+  uses the post-split file made below. After the re-run, point the link in
+  `strand_filtered/analysis/raw.vcf/filtered/` at the new `SNP.TRSdp10g1.FIL.vcf.gz` and
+  repeat the two steps under it.
 
 ## Set up the parallel folder and apply the filter
 
 `strand_filtered/` mirrors the repository root: its own `analysis/` and `figures/`, and links
-to the shared inputs. Inside it the filtered VCF is linked under the name the chunks above
-expect, so those chunks run there unchanged.
+to the shared inputs. Inside it the filtered VCF is linked as `SNP.TRSdp10g1.FIL.vcf.gz`, with no
+`NSB` in the name. The chunks are run there from a copy of this file in which the `NSB` names
+above this section are switched to those names (next chunk).
 
 ```{bash eval=FALSE}
 source activate ROD_CADO
@@ -2633,9 +2657,9 @@ source activate ROD_CADO
 # --- the filter (run from the repository root) -------------------------------------------
 cd ./analysis/raw.vcf/filtered
 SB='(INFO/SAF+INFO/SAR)>=20 && (INFO/SAF/(INFO/SAF+INFO/SAR)<0.2 || INFO/SAR/(INFO/SAF+INFO/SAR)<0.2)'
-bcftools view -H --threads 16 SNP.TRSdp10g1.FIL.vcf.gz | wc -l              # 15,536,892 sites
-bcftools view -H --threads 16 -i "$SB" SNP.TRSdp10g1.FIL.vcf.gz | wc -l     # 74,235 meet the rule
-bcftools view --threads 24 -e "$SB" -O z -o SNP.TRSdp10g1sb.FIL.vcf.gz SNP.TRSdp10g1.FIL.vcf.gz
+bcftools view -H --threads 16 SNP.TRSdp10g1NSB.FIL.vcf.gz | wc -l              # 15,536,892 sites
+bcftools view -H --threads 16 -i "$SB" SNP.TRSdp10g1NSB.FIL.vcf.gz | wc -l     # 74,235 meet the rule
+bcftools view --threads 24 -e "$SB" -O z -o SNP.TRSdp10g1sb.FIL.vcf.gz SNP.TRSdp10g1NSB.FIL.vcf.gz
 bcftools view -H --threads 16 SNP.TRSdp10g1sb.FIL.vcf.gz | wc -l            # expect 15,462,657
 cd ../../..
 
@@ -2648,17 +2672,31 @@ done
 cp -n ../analysis/popmap analysis/popmap                          # used by the OutFLANK popmap chunk
 cp -n ../analysis/GO/gene2go_full.tab analysis/GO/                # GO annotation does not depend on the VCF
 
-# filtered VCF under the name the pipeline expects, then the same two steps as "SNP filtering"
+# filtered VCF under the name the copy of this file expects, then the same two steps as "SNP filtering"
 cd analysis/raw.vcf/filtered
 ln -s ../../../../analysis/raw.vcf/filtered/SNP.TRSdp10g1sb.FIL.vcf.gz SNP.TRSdp10g1.FIL.vcf.gz
 bcftools view --threads 40 -m2 -M2 -O z -o SNP.TRSdp10g1max2alleles.FIL.vcf.gz SNP.TRSdp10g1.FIL.vcf.gz
 plink2 --allow-extra-chr --make-bed --out TRSdp10g1.FIL --vcf SNP.TRSdp10g1max2alleles.FIL.vcf.gz
 ```
 
+## Make the working copy
+
+The repeat runs from a copy of this file, `strand_filtered/Analysis_strand_filtered.Rmd`. In the
+copy, the `NSB` file names above this section become the names used inside `strand_filtered/`.
+Make it again whenever `Analysis.Rmd` changes. Edit `Analysis.Rmd`, never the copy.
+
+```{bash eval=FALSE}
+sed -e '2s/^title: .*/title: "Strand-filtered re-analysis for Zyck et al. 2026 (generated from Analysis.Rmd, do not edit)"/' \
+    -e '/^Sys.setenv(DISPLAY = "")/a stopifnot("run this copy from strand_filtered/" = basename(getwd()) == "strand_filtered")' \
+    -e '1,/^# Strand-bias artifact: filter and re-analysis/ s/TRSdp10g1NSB/TRSdp10g1/g' \
+    Analysis.Rmd > strand_filtered/Analysis_strand_filtered.Rmd
+```
+
 ## Repeat the analyses
 
 Every chunk from *Diversity Metrics* down is run again with `strand_filtered/` as the working
-directory. Nothing in those chunks changes. Some `eval=FALSE` chunks need files that evaluated
+directory. Take the chunks from the copy, `Analysis_strand_filtered.Rmd`. Apart from the file
+names, nothing in them changes. Some `eval=FALSE` chunks need files that evaluated
 chunks write, so work down the document in order the first time, then knit.
 
 Skip in `strand_filtered/`: SNP calling, SNP filtering, the `vkrc` environment set-up, and the
@@ -2690,14 +2728,12 @@ Two things differ in the filtered run:
 * The interpretive text above was written for the unfiltered results. Read the numbers and
   figures of the filtered run, not that text.
 
-The render works on a copy of this file, made fresh each time. Edit `Analysis.Rmd`, never the
-copy. Output is `strand_filtered/Analysis_strand_filtered.md` and `strand_filtered/figures/`.
+The render works on the copy. Make the copy again first (*Make the working copy*) if
+`Analysis.Rmd` has changed. Output is `strand_filtered/Analysis_strand_filtered.md` and
+`strand_filtered/figures/`.
 
 ```{bash eval=FALSE}
 source activate ROD_CADO
-sed -e '2s/^title: .*/title: "Strand-filtered re-analysis for Zyck et al. 2026 (generated from Analysis.Rmd, do not edit)"/' \
-    -e '/^Sys.setenv(DISPLAY = "")/a stopifnot("run this copy from strand_filtered/" = basename(getwd()) == "strand_filtered")' \
-    Analysis.Rmd > strand_filtered/Analysis_strand_filtered.Rmd
 cd strand_filtered
 Rscript-4.3.2 -e 'rmarkdown::render("Analysis_strand_filtered.Rmd")'
 ```

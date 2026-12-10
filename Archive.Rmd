@@ -72,7 +72,7 @@ VCFs. The `bcftools index` line from the same chunk stays in `Analysis.Rmd`.
 source activate ROD_CADO
 cd ./analysis/outlier_detection
 
-bcftools view --threads 20 -R ./results/outliers_lfmm2_CB.loci.txt ../raw.vcf/filtered/SNP.TRSdp10g1.FIL.vcf.gz -O b -o outliers_lfmm2_CB.recode.vcf
+bcftools view --threads 20 -R ./results/outliers_lfmm2_CB.loci.txt ../raw.vcf/filtered/SNP.TRSdp10g1NSB.FIL.vcf.gz -O b -o outliers_lfmm2_CB.recode.vcf
 ```
 
 # OutFLANK F~ST~ averaged in 10 kb windows
@@ -322,7 +322,7 @@ cd ./analysis/FST/pairwise
 # population files written in the Nucleotide diversity section
 # 10 kb version (files without a size tag); kept so meadow.win <- 10000 still works
 for t in str-con con-rod str-rod; do
-  vcftools --gzvcf ../../raw.vcf/filtered/SNP.TRSdp10g1.FIL.vcf.gz \
+  vcftools --gzvcf ../../raw.vcf/filtered/SNP.TRSdp10g1NSB.FIL.vcf.gz \
     --weir-fst-pop ../../diversity_statistics/nd/con-con.txt \
     --weir-fst-pop ../../diversity_statistics/nd/$t.txt \
     --fst-window-size 10000 --fst-window-step 10000 \

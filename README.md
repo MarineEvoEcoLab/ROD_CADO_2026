@@ -14,7 +14,7 @@ mass spawn, exposed to CADO from the pediveliger stage and then challenged with 
 | `Archive.Rmd` | Analyses that are no longer part of the pipeline. Nothing in it is run. |
 | `figures/` | The manuscript figures, written by the knit. |
 | `analysis/` | Intermediate and result files written by the knit. |
-| `strand_filtered/` | The same analyses repeated on strand-filtered SNP calls (last section of `Analysis.Rmd`). Not run yet. |
+| `strand_filtered/` | The same analyses repeated on strand-filtered SNP calls (last section of `Analysis.Rmd`). The main analysis reads the calls with no strand-bias filter (`NSB` in the file names). |
 | `data/` | Survival data. |
 | `other_files/` | Conda environment (`ROD_CADO.yml`), sample strata, gene annotation. |
 
