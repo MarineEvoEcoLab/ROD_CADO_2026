@@ -2613,8 +2613,9 @@ A site is dropped when it has at least 20 alternate-allele reads across the 80 a
 fewer than 20% of them fall on the less common strand (`SAF` and `SAR` in the freebayes INFO
 field).
 
-* On the 115 LFMM2 outliers it removes 97 of the 99 one-strand sites and keeps all 6 outliers
-  that have alternate reads on both strands.
+* On the 115 LFMM2 outliers it removes 101: 97 of the 99 one-strand sites, and 4 of the 10
+  that had too few reads in the four animals to classify. It keeps all 6 outliers that have
+  alternate reads on both strands.
 * In a 100 kb control region (NC_035787.1:1,000,000-1,100,000) it removes 1.0% of sites.
 * Genome-wide it removes 74,235 of 15,536,892 sites (0.48%).
 * `SAF` and `SAR` hold one value per alternate allele. A record with several alternate
@@ -2668,11 +2669,13 @@ Run by hand, in this order (the `eval=FALSE` chunks):
 1. Diversity Metrics: both *Calculate from vcf files* chunks, the `popStats` chunk and the
    `vk tajima` chunk.
 2. PCA: the `plink2 --maf 0.05` chunk.
-3. Outlier Detection: genotype file, strata and SNP index, then the three `lfmm_ridge` chunks
-   and their `save()` chunks.
+3. Outlier Detection: genotype file, strata and SNP index. Then, in R, the library chunk at
+   the top and *Load genotype and environmental data* (it makes `clim.env_rod`, `gen_rod`,
+   `CADO`, `DIS` and `COMB_BIN`), then the three `lfmm_ridge` chunks and their `save()` chunks.
 4. Index the filtered VCF.
-5. FST and OutFLANK: the `plink2` chunk, the popmap chunk, then `MakeDiploidFSTMat` and its
-   `save()`.
+5. FST and OutFLANK: the `plink2` chunk and the popmap chunk. Then, in R, the evaluated chunks
+   of that section down to `popmap$TREAT` (they make `G`, `CHR`, `POS` and `popmap`), then
+   `MakeDiploidFSTMat` and its `save()`.
 6. Outlier Overlap and Annotation: every bash chunk.
 7. Figure 2: the re-bin chunk, after the *Candidate regions* chunk has written
    `candidate_regions.bed`.
