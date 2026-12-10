@@ -2699,7 +2699,7 @@ sed -e '2s/^title: .*/title: "Strand-filtered re-analysis for Zyck et al. 2026 (
     -e '/^Sys.setenv(DISPLAY = "")/a stopifnot("run this copy from strand_filtered/" = basename(getwd()) == "strand_filtered")' \
     Analysis.Rmd > strand_filtered/Analysis_strand_filtered.Rmd
 cd strand_filtered
-Rscript -e 'rmarkdown::render("Analysis_strand_filtered.Rmd")'
+Rscript-4.3.2 -e 'rmarkdown::render("Analysis_strand_filtered.Rmd")'
 ```
 
 ## Check: which animals carry the outlier alleles
