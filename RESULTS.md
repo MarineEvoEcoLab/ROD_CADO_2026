@@ -4,7 +4,7 @@ Every number and figure the manuscript quotes should come from this page. If the
 manuscript and this page disagree, this page wins. If this page and `Analysis.Rmd`
 disagree, the Rmd wins, so fix this page.
 
-**Last checked:** 2026-12-08, against commit `6e0eb7c` (full re-knit) and the tracked
+**Last checked:** 2026-12-09, against commit `022e335` (full re-knit) and the tracked
 outputs in `analysis/` and `data/`.
 
 **Status key**
@@ -124,7 +124,7 @@ treatment is expected. Treat these tests as descriptive, not as independent evid
   - UNCH / mucin-like: chr 1, 65,412,698
 - **Gene product names** were transcribed from the Discussion draft. They have not
   been checked against NCBI.
-- **Truncation hides the null cloud.** Add a supplementary QQ plot (open task).
+- **Truncation hides the null cloud.** Say so in the legend; no QQ plot is planned.
 
 ## 7. Figure 3: meadow plots (pairwise windowed FST × H<sub>o</sub> ratio)
 
@@ -260,7 +260,6 @@ SharePoint.
 | S4: read-depth check | `figures/FigureS4.png` | Renamed from `Figure.S.meadow.depth.png` |
 | S5: GO enrichment, union of outliers | `figures/FigureS5.png` | Renamed from `GO_enrichment_plot.png` |
 | Archived: GO overlap-only and comparison plots | — | Code moved to `Archive.Rmd` |
-| S6: LFMM QQ plot | — | Not built yet |
 
 ## Open items before the numbers are final
 
@@ -271,8 +270,7 @@ SharePoint.
       combined-model GIF in the knit (still quoted from the Outline as 1.41).
 - [x] Knit the streamlined `Analysis.Rmd` with per-model GO (2026-12-08, commit `6e0eb7c`).
 - [x] Per-model GO outputs added to the repo (commit `2e219ae`).
-- [ ] Re-knit for the GO plots: `Analysis.Rmd` now plots -log10(p) with no upper limit
-      (changed 2026-12-08, not yet knit). No number changes.
-- [ ] Add the pairwise log-rank tests to the Mortality chunk.
-- [ ] Add the LFMM QQ plot.
+- [x] Re-knit for the GO plots and the renumbered figures (2026-12-09, commit `022e335`). No number changed.
+- [x] Pairwise log-rank tests: decided not to run them (Jon, 2026-12-09). Report the overall test only.
+- [x] LFMM QQ plot: decided not to add it (Jon, 2026-12-09).
 - [ ] Check the Figure 2 gene names against NCBI.

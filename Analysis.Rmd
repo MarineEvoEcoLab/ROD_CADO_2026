@@ -15,6 +15,9 @@ This scripts assumes the directory structure of the github repository and that a
 
 Analyses that are no longer part of the pipeline are kept, unevaluated, in `Archive.Rmd`.
 
+The last section, *Strand-bias artifact: filter and re-analysis*, applies a strand filter and
+repeats every analysis on the filtered calls in `strand_filtered/`.
+
 ```{r}
 library(OutFLANK)
 library(bigsnpr)
@@ -174,7 +177,7 @@ cd ./analysis/raw.vcf
 ../../scripts/PVCF_filter.sh TRS 36
 cd filtered
 vcftools --gzvcf SNP.TRS.TRSdp5g75.nDNA.g1.maf01.FIL.vcf.gz --minDP 10 --recode --recode-INFO-all --stdout | vcftools --vcf - --max-missing 1.0 --maf 0.01 --recode --recode-INFO-all --stdout | bcftools view --threads 24 -O z -o SNP.TRSdp10g1.FIL.vcf.gz
-bcftools --threads 40 -m2 -M2 -O z -o SNP.TRSdp10g1max2alleles.FIL.vcf.gz SNP.TRSdp10g1.FIL.vcf.gz
+bcftools view --threads 40 -m2 -M2 -O z -o SNP.TRSdp10g1max2alleles.FIL.vcf.gz SNP.TRSdp10g1.FIL.vcf.gz
 plink2 --allow-extra-chr --make-bed --out TRSdp10g1.FIL --vcf SNP.TRSdp10g1max2alleles.FIL.vcf.gz
 ```
 
@@ -713,9 +716,9 @@ source activate ROD_CADO
 mkdir -p analysis/outlier_detection/results
 cd ./analysis/outlier_detection
 
-cat outliers_lfmm2_CADO_098.txt | parallel "grep -w ^{} loci.plus.index" | cut -f2,3 > ./results/outliers_lfmm2_CADO_098.loci.txt
-cat outliers_lfmm2_DIS_098.txt | parallel "grep -w ^{} loci.plus.index" | cut -f2,3 > ./results/outliers_lfmm2_DIS_098.loci.txt
-cat outliers_lfmm2_CB.txt | parallel "grep -w ^{} loci.plus.index" | cut -f2,3 > ./results/outliers_lfmm2_CB.loci.txt
+cat outliers_lfmm2_CADO_098.txt | parallel "grep -w ^{} loci.plus.index" | cut -f2,3 | sort -k1,1 -k2,2n > ./results/outliers_lfmm2_CADO_098.loci.txt
+cat outliers_lfmm2_DIS_098.txt | parallel "grep -w ^{} loci.plus.index" | cut -f2,3 | sort -k1,1 -k2,2n > ./results/outliers_lfmm2_DIS_098.loci.txt
+cat outliers_lfmm2_CB.txt | parallel "grep -w ^{} loci.plus.index" | cut -f2,3 | sort -k1,1 -k2,2n > ./results/outliers_lfmm2_CB.loci.txt
 
 cat ./results/outliers_lfmm2_CB.loci.txt ./results/outliers_lfmm2_CADO_098.loci.txt ./results/outliers_lfmm2_DIS_098.loci.txt > ./results/all_lfmm2_outliers
 awk '{print $1 "\t" $2-1 "\t" $2}' ./results/all_lfmm2_outliers | bedtools sort -i - > ./results/outliers_lfmm2.bed
@@ -1088,7 +1091,9 @@ Depends on objects built above: the LFMM fits (`oys_rod_CB.pv`, `adj.pv_rod_CADO
 
 ```{r}
 lfmm.var      <- "Combined"   # "Combined" | "CADO" | "Disease" — variable shown in panel A
-focal.by      <- "file"       # "file" = analysis/figure2/focal_loci.csv | "pvalue" = top LFMM hits
+focal.by      <- if (file.exists("analysis/figure2/focal_loci.csv")) "file" else "pvalue"
+                              # "file" = analysis/figure2/focal_loci.csv | "pvalue" = top LFMM hits;
+                              # "pvalue" is the fallback where no list exists (the strand_filtered/ run)
 n.focal       <- 6            # max panels in "pvalue" mode (ignored in "file" mode)
 min.sep       <- 50000        # bp; keeps two panels from showing the same locus twice
 merge.within  <- 1000         # bp; focal SNPs closer than this share one panel (0 = never)
@@ -2579,4 +2584,211 @@ if (!is.null(go.model.all)) {
   print(GO_model_plot)
   dev.off()
 }
+```
+
+# Strand-bias artifact: filter and re-analysis
+
+Added 2026-12-09. Everything above this heading was run on `SNP.TRSdp10g1.FIL.vcf.gz`, which
+has no strand filter. This section applies one and then repeats every analysis above on the
+filtered calls. The repeat runs the same chunks in a parallel folder, `strand_filtered/`, so
+the two sets of results differ only in the filter and sit side by side.
+
+## Why
+
+* Most per-SNP outliers above trace to 14 of the 20 STRROD animals: RH1_8 and every RH2 and
+  RH3 animal. These were the last 14 libraries (`CKDN240007859` to `CKDN240007872`). None of
+  them has reads from the flowcell (`227C73LT4`) that carries 65 of the other 66 animals.
+* Reads were examined at all 115 LFMM2 outliers in RH3_8 and RH2_3. At 99 of them the
+  alternate allele was read on one strand only. At 91 of those 99 it was the same error: A
+  read as C after T-rich sequence, at low base quality.
+* The same library (RH2_3) showed the error at different rates on different flowcells (21% of
+  reads on one, 7% on another), so it follows the sequencing run and not the DNA.
+* Limits: reads were examined in four animals (RH3_8, RH2_3, RH1_6, C1_2). The OutFLANK-only
+  outliers were not examined read by read. The read-level checks themselves are not yet in
+  this document.
+
+## The filter
+
+A site is dropped when it has at least 20 alternate-allele reads across the 80 animals and
+fewer than 20% of them fall on the less common strand (`SAF` and `SAR` in the freebayes INFO
+field).
+
+* On the 115 LFMM2 outliers it removes 97 of the 99 one-strand sites and keeps all 6 outliers
+  that have alternate reads on both strands.
+* In a 100 kb control region (NC_035787.1:1,000,000-1,100,000) it removes 1.0% of sites.
+* Genome-wide it removes 74,235 of 15,536,892 sites (0.48%).
+* `SAF` and `SAR` hold one value per alternate allele. A record with several alternate
+  alleles is expected to be dropped when any one of them meets the rule (not verified).
+
+## Set up the parallel folder and apply the filter
+
+`strand_filtered/` mirrors the repository root: its own `analysis/` and `figures/`, and links
+to the shared inputs. Inside it the filtered VCF is linked under the name the chunks above
+expect, so those chunks run there unchanged.
+
+```{bash eval=FALSE}
+source activate ROD_CADO
+
+# --- the filter (run from the repository root) -------------------------------------------
+cd ./analysis/raw.vcf/filtered
+SB='(INFO/SAF+INFO/SAR)>=20 && (INFO/SAF/(INFO/SAF+INFO/SAR)<0.2 || INFO/SAR/(INFO/SAF+INFO/SAR)<0.2)'
+bcftools view -H --threads 16 SNP.TRSdp10g1.FIL.vcf.gz | wc -l              # 15,536,892 sites
+bcftools view -H --threads 16 -i "$SB" SNP.TRSdp10g1.FIL.vcf.gz | wc -l     # 74,235 meet the rule
+bcftools view --threads 24 -e "$SB" -O z -o SNP.TRSdp10g1sb.FIL.vcf.gz SNP.TRSdp10g1.FIL.vcf.gz
+bcftools view -H --threads 16 SNP.TRSdp10g1sb.FIL.vcf.gz | wc -l            # expect 15,462,657
+cd ../../..
+
+# --- the parallel folder -----------------------------------------------------------------
+mkdir -p strand_filtered/analysis/raw.vcf/filtered strand_filtered/analysis/GO strand_filtered/figures
+cd strand_filtered
+for f in other_files data scripts treat_popmap; do
+  [ -e ../$f ] && [ ! -e $f ] && ln -s ../$f $f
+done
+cp -n ../analysis/popmap analysis/popmap                          # used by the OutFLANK popmap chunk
+cp -n ../analysis/GO/gene2go_full.tab analysis/GO/                # GO annotation does not depend on the VCF
+
+# filtered VCF under the name the pipeline expects, then the same two steps as "SNP filtering"
+cd analysis/raw.vcf/filtered
+ln -s ../../../../analysis/raw.vcf/filtered/SNP.TRSdp10g1sb.FIL.vcf.gz SNP.TRSdp10g1.FIL.vcf.gz
+bcftools view --threads 40 -m2 -M2 -O z -o SNP.TRSdp10g1max2alleles.FIL.vcf.gz SNP.TRSdp10g1.FIL.vcf.gz
+plink2 --allow-extra-chr --make-bed --out TRSdp10g1.FIL --vcf SNP.TRSdp10g1max2alleles.FIL.vcf.gz
+```
+
+## Repeat the analyses
+
+Every chunk from *Diversity Metrics* down is run again with `strand_filtered/` as the working
+directory. Nothing in those chunks changes. Some `eval=FALSE` chunks need files that evaluated
+chunks write, so work down the document in order the first time, then knit.
+
+Skip in `strand_filtered/`: SNP calling, SNP filtering, the `vkrc` environment set-up, and the
+GO annotation download and gene-to-GO mapping.
+
+Run by hand, in this order (the `eval=FALSE` chunks):
+
+1. Diversity Metrics: both *Calculate from vcf files* chunks, the `popStats` chunk and the
+   `vk tajima` chunk.
+2. PCA: the `plink2 --maf 0.05` chunk.
+3. Outlier Detection: genotype file, strata and SNP index, then the three `lfmm_ridge` chunks
+   and their `save()` chunks.
+4. Index the filtered VCF.
+5. FST and OutFLANK: the `plink2` chunk, the popmap chunk, then `MakeDiploidFSTMat` and its
+   `save()`.
+6. Outlier Overlap and Annotation: every bash chunk.
+7. Figure 2: the re-bin chunk, after the *Candidate regions* chunk has written
+   `candidate_regions.bed`.
+8. Figure S4: the depth chunk. Figure S1: the KING and chr 7 chunk.
+9. Gene Ontology: *Identifying genes for candidate loci* and *Extract GO terms for candidate
+   genes*.
+
+Two things differ in the filtered run:
+
+* There is no `analysis/figure2/focal_loci.csv` in `strand_filtered/`, so Figure 2 shows the
+  most significant SNPs (`focal.by = "pvalue"`) until a list is chosen for the filtered results.
+* The interpretive text above was written for the unfiltered results. Read the numbers and
+  figures of the filtered run, not that text.
+
+The render works on a copy of this file, made fresh each time. Edit `Analysis.Rmd`, never the
+copy. Output is `strand_filtered/Analysis_strand_filtered.md` and `strand_filtered/figures/`.
+
+```{bash eval=FALSE}
+source activate ROD_CADO
+sed -e '2s/^title: .*/title: "Strand-filtered re-analysis for Zyck et al. 2026 (generated from Analysis.Rmd, do not edit)"/' \
+    -e '/^Sys.setenv(DISPLAY = "")/a stopifnot("run this copy from strand_filtered/" = basename(getwd()) == "strand_filtered")' \
+    Analysis.Rmd > strand_filtered/Analysis_strand_filtered.Rmd
+cd strand_filtered
+Rscript -e 'rmarkdown::render("Analysis_strand_filtered.Rmd")'
+```
+
+## Check: which animals carry the outlier alleles
+
+This runs in both renders, on that render's own LFMM2 outliers. In the unfiltered run it shows
+the artifact. In the filtered run it is the first thing to read: if the outliers still
+concentrate in the last 14 libraries, the strand filter has not removed all of the batch effect.
+
+```{r}
+strand.run <- basename(getwd()) == "strand_filtered"
+dir.unf <- if (strand.run) "../analysis" else "analysis"                  # unfiltered results
+dir.sb  <- if (strand.run) "analysis" else "strand_filtered/analysis"     # strand-filtered results
+cat("This is the", if (strand.run) "strand-filtered" else "unfiltered", "run.\n")
+
+# the last 14 libraries, CKDN240007859 to CKDN240007872
+late.lib <- grepl("^(RH1_8$|RH2_|RH3_)", clim.env_rod$Individual)
+stopifnot(sum(late.lib) == 14)
+trt <- paste0(ifelse(clim.env_rod$CADO == 1, "STR", "CON"),
+              ifelse(clim.env_rod$Disease == 1, "ROD", "CON"))
+grp <- ifelse(late.lib, "STRROD, last 14 libraries",
+              ifelse(trt == "STRROD", "STRROD, other 6", trt))
+grp <- factor(grp, levels = c("CONCON", "STRCON", "CONROD", "STRROD, other 6",
+                              "STRROD, last 14 libraries"))
+
+out.idx <- sort(unique(c(oys_rod_CADO.FDR.1, oys_rod_DIS.FDR.1, oys_rod_CB.FDR.1)))
+if (length(out.idx)) {
+  geno <- as.matrix(gen_rod[, out.idx, with = FALSE])   # 80 animals x outliers, allele dosage
+  geno[geno == 9] <- NA
+  flip <- colMeans(geno, na.rm = TRUE) > 1              # count the less common allele at every SNP
+  geno[, flip] <- 2 - geno[, flip]
+  carried  <- rowSums(geno > 0, na.rm = TRUE)
+  in.late  <- colSums(geno[late.lib, , drop = FALSE] > 0, na.rm = TRUE)
+  in.other <- colSums(geno[!late.lib, , drop = FALSE] > 0, na.rm = TRUE)
+  carried.tab <- data.table(group = grp, carried = carried)[
+    , .(animals = .N, median = median(carried), min = min(carried), max = max(carried)),
+    keyby = group]
+  cat(length(out.idx), "LFMM2 outlier SNPs in this run;", sum(in.late > 0 & in.other == 0),
+      "have the less common allele only in the last 14 libraries\n")
+} else cat("No LFMM2 outliers in this run\n")
+```
+
+```{r eval=length(out.idx) > 0}
+knitr::kable(carried.tab,
+             caption = "LFMM2 outlier SNPs at which an animal carries the less common allele")
+```
+
+## Before and after
+
+Outlier sets from the two runs, compared by position. This is skipped until both runs have
+their outlier files.
+
+```{r}
+need <- c(file.path(c(dir.unf, dir.sb), "outlier_detection/results/outliers_lfmm2.bed"),
+          file.path(c(dir.unf, dir.sb), "FST/Outflank_outliers.bed"),
+          file.path(dir.sb, "outlier_detection/totalloci"))
+both.ready <- all(file.exists(need))
+if (!both.ready) cat("Not run yet; missing:", need[!file.exists(need)], sep = "\n")
+```
+
+```{r eval=both.ready}
+read.loci <- function(f) {        # works for CHROM POS files and for 3-column BED files
+  if (!file.exists(f) || file.size(f) == 0)
+    return(data.table(CHROM = character(0), POS = integer(0)))
+  d <- fread(f, header = FALSE)
+  unique(data.table(CHROM = as.character(d[[1]]), POS = as.integer(d[[ncol(d)]])))
+}
+outlier.sets <- function(root) {
+  res <- file.path(root, "outlier_detection/results")
+  s <- list("LFMM2 CADO"       = read.loci(file.path(res, "outliers_lfmm2_CADO_098.loci.txt")),
+            "LFMM2 disease"    = read.loci(file.path(res, "outliers_lfmm2_DIS_098.loci.txt")),
+            "LFMM2 combined"   = read.loci(file.path(res, "outliers_lfmm2_CB.loci.txt")),
+            "LFMM2, any model" = read.loci(file.path(res, "outliers_lfmm2.bed")),
+            "OutFLANK"         = read.loci(file.path(root, "FST/Outflank_outliers.bed")))
+  s[["Both methods"]]  <- fintersect(s[["LFMM2, any model"]], s[["OutFLANK"]])
+  s[["Either method"]] <- funion(s[["LFMM2, any model"]], s[["OutFLANK"]])
+  s
+}
+unf <- outlier.sets(dir.unf)
+sb  <- outlier.sets(dir.sb)
+
+# biallelic sites that survive the strand filter
+sb.sites <- fread(file.path(dir.sb, "outlier_detection/totalloci"), header = FALSE,
+                  col.names = c("CHROM", "POS"))
+
+before.after <- rbindlist(lapply(names(unf), function(n) {
+  a <- unf[[n]]; b <- sb[[n]]
+  gone <- fsetdiff(a, b)                                   # outliers before, not after
+  kept.site <- uniqueN(sb.sites[gone, on = .(CHROM, POS), nomatch = 0], by = c("CHROM", "POS"))
+  data.table(Set = n, Before = nrow(a), After = nrow(b), `In both` = nrow(fintersect(a, b)),
+             `Lost: site removed by the filter` = nrow(gone) - kept.site,
+             `Lost: site kept, no longer an outlier` = kept.site,
+             `New after` = nrow(fsetdiff(b, a)))
+}))
+knitr::kable(before.after, caption = "Outlier SNPs before and after the strand filter")
 ```

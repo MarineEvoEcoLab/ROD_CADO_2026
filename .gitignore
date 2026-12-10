@@ -13,3 +13,16 @@ analysis/figure2/focal_fst_persnp.txt
 # NOTE: analysis/figure2/focal_loci.csv is deliberately NOT ignored — it is just
 # six coordinates and committing it keeps the figure reproducible without the
 # scorer. Add it here if you would rather it stayed local.
+
+# macOS and editor leftovers
+.DS_Store
+*.bak
+*.bak-*
+
+# Strand-filtered re-analysis: the Rmd copy is generated from Analysis.Rmd at render time,
+# and the figure-2 intermediates are regenerated there as they are in analysis/
+strand_filtered/Analysis_strand_filtered.Rmd
+strand_filtered/analysis/figure2/*.focal.*
+strand_filtered/analysis/figure2/focal_bins.bed
+strand_filtered/analysis/figure2/regions.bed
+strand_filtered/analysis/figure2/focal_fst_persnp.txt
