@@ -196,7 +196,7 @@ source activate ROD_CADO
 mkdir -p ./analysis/diversity_statistics/nd
 cd ./analysis/diversity_statistics/nd
 
-cp ../../../treat_popmap .
+cp ../../../other_files/treat_popmap .
 
 awk '$2 == "CON-CON" {print $1}' treat_popmap > con-con.txt 
 awk '$2 == "STR-CON" {print $1}' treat_popmap > str-con.txt 
@@ -211,13 +211,15 @@ source activate ROD_CADO
 cd ./analysis/diversity_statistics/nd
 
 
-bcftools view --threads 20 ../../raw.vcf/filtered/SNP.TRSdp10g1NSB.FIL.vcf.gz -S con-con.txt | vcftools --vcf - --window-pi 10000 --out con-con
+bcftools view --threads 20 ../../raw.vcf/filtered/SNP.TRSdp10g1NSB.FIL.vcf.gz -S con-con.txt | vcftools --vcf - --window-pi 10000 --out con-con &
 
-bcftools view --threads 20 ../../raw.vcf/filtered/SNP.TRSdp10g1NSB.FIL.vcf.gz -S str-con.txt | vcftools --vcf - --window-pi 10000 --out str-con
+bcftools view --threads 20 ../../raw.vcf/filtered/SNP.TRSdp10g1NSB.FIL.vcf.gz -S str-con.txt | vcftools --vcf - --window-pi 10000 --out str-con &
 
-bcftools view --threads 20 ../../raw.vcf/filtered/SNP.TRSdp10g1NSB.FIL.vcf.gz -S con-rod.txt | vcftools --vcf - --window-pi 10000 --out con-rod
+bcftools view --threads 20 ../../raw.vcf/filtered/SNP.TRSdp10g1NSB.FIL.vcf.gz -S con-rod.txt | vcftools --vcf - --window-pi 10000 --out con-rod &
 
 bcftools view --threads 20 ../../raw.vcf/filtered/SNP.TRSdp10g1NSB.FIL.vcf.gz -S str-rod.txt | vcftools --vcf - --window-pi 10000 --out str-rod
+
+wait   # the first three run in the background; do not move on until all four are done
 
 ```
 
@@ -584,11 +586,13 @@ Original analysis by Amy Zyck, edits by JBP
 ### Prepare genotype file for LFMM2
 ```{bash eval=FALSE}
 source activate ROD_CADO
+# 5% minor allele frequency cutoff, in the strand-filtered run only (the main analysis has none)
+[ "$(basename "$PWD")" = "strand_filtered" ] && MAF="--maf 0.05" || MAF=""
 mkdir -p ./analysis/outlier_detection
 cd ./analysis/outlier_detection
 pwd
 
-plink2 --vcf ../raw.vcf/filtered/SNP.TRSdp10g1NSB.FIL.vcf.gz --allow-extra-chr --min-alleles 2 --max-alleles 2 --export A --out snp_rod
+plink2 --vcf ../raw.vcf/filtered/SNP.TRSdp10g1NSB.FIL.vcf.gz --allow-extra-chr --min-alleles 2 --max-alleles 2 $MAF --export A --out snp_rod
 cut -f7- snp_rod.raw | tail -n +2 | sed 's/NA/9/g' > snp_rod.lfmm
 rm snp_rod.raw
 ```
@@ -602,11 +606,17 @@ cp -f ../../other_files/strata_ROD_tab .
 ### Create SNP index file
 ```{bash eval=FALSE}
 source activate ROD_CADO
+# the same cutoff as the genotype file above, so the two list the same SNPs in the same order
+[ "$(basename "$PWD")" = "strand_filtered" ] && MAFQ="-q 0.05:minor" || MAFQ=""
 cd ./analysis/outlier_detection
 
-bcftools view -m 2 -M 2 ../raw.vcf/filtered/SNP.TRSdp10g1NSB.FIL.vcf.gz | bcftools query -f '%CHROM\t%POS\n'  > totalloci
+bcftools view --threads 60 -m 2 -M 2 $MAFQ ../raw.vcf/filtered/SNP.TRSdp10g1NSB.FIL.vcf.gz | bcftools query -f '%CHROM\t%POS\n'  > totalloci
 NUM=(`cat totalloci | wc -l`)
 paste <(seq 1 $NUM) totalloci > loci.plus.index
+
+# check: the SNP index and the genotype file must hold the same number of SNPs
+NLFMM=$(head -1 snp_rod.lfmm | wc -w)
+[ "$NUM" -eq "$NLFMM" ] && echo "OK: $NUM SNPs in both" || echo "STOP: totalloci has $NUM SNPs but snp_rod.lfmm has $NLFMM. Do not run LFMM."
 ```
 
 ## Run LFMM2
@@ -622,11 +632,18 @@ row.names(gen_rod) <- clim.env_rod$Individual
 CADO <- clim.env_rod$CADO
 DIS <- clim.env_rod$Disease
 COMB_BIN <- clim.env_rod$Combined_Bin
+
+# LFMM settings. The main (NSB) analysis keeps its original settings. The strand-filtered
+# run uses the settings chosen from its own diagnostics (see "LFMM diagnostics" below).
+strand.run <- basename(getwd()) == "strand_filtered"
+lfmm.K     <- if (strand.run) 1 else 4       # number of latent factors
+lfmm.gif   <- if (strand.run) NA else 0.98   # NA: use the inflation factor LFMM estimates
+cat("LFMM settings: K =", lfmm.K, "; inflation factor =", if (is.na(lfmm.gif)) "estimated" else lfmm.gif, "\n")
 ```
 
 ### LFMM ridge - Stress (CADO)
 ```{r eval=FALSE}
-oys_rod_CADO.lfmm <- lfmm_ridge(Y=gen_rod, X=CADO, K=4)
+oys_rod_CADO.lfmm <- lfmm_ridge(Y=gen_rod, X=CADO, K=lfmm.K)
 oys_rod_CADO.pv <- lfmm_test(Y=gen_rod, X=CADO, lfmm=oys_rod_CADO.lfmm, calibrate="gif")
 oys_rod_CADO.pv$gif
 ```
@@ -643,7 +660,8 @@ load("./analysis/outlier_detection/lfmm1_data.RData")
 
 ```{r}
 zscore_rod_CADO <- oys_rod_CADO.pv$score[,1]
-adj.pv_rod_CADO <- pchisq(zscore_rod_CADO^2/0.98, df=1, lower = FALSE)
+adj.pv_rod_CADO <- if (is.na(lfmm.gif)) as.numeric(oys_rod_CADO.pv$calibrated.pvalue[, 1]) else
+  pchisq(zscore_rod_CADO^2/lfmm.gif, df=1, lower = FALSE)
 oys_rod_CADO.qv <- qvalue(adj.pv_rod_CADO)$qvalues
 oys_rod_CADO.FDR.1 <- as.vector(which(oys_rod_CADO.qv < 0.1))
 length(oys_rod_CADO.FDR.1)
@@ -656,7 +674,7 @@ invisible(lapply(oys_rod_CADO.FDR.1, write, "analysis/outlier_detection/outliers
 
 ### LFMM ridge - Disease
 ```{r eval=FALSE}
-oys_rod_DIS.lfmm <- lfmm_ridge(Y=gen_rod, X=DIS, K=4)
+oys_rod_DIS.lfmm <- lfmm_ridge(Y=gen_rod, X=DIS, K=lfmm.K)
 oys_rod_DIS.pv <- lfmm_test(Y=gen_rod, X=DIS, lfmm=oys_rod_DIS.lfmm, calibrate="gif")
 oys_rod_DIS.pv$gif
 ```
@@ -673,7 +691,8 @@ load("./analysis/outlier_detection/lfmm2_data.RData")
 
 ```{r}
 zscore_rod_DIS <- oys_rod_DIS.pv$score[,1]
-adj.pv_rod_DIS <- pchisq(zscore_rod_DIS^2/0.98, df=1, lower = FALSE)
+adj.pv_rod_DIS <- if (is.na(lfmm.gif)) as.numeric(oys_rod_DIS.pv$calibrated.pvalue[, 1]) else
+  pchisq(zscore_rod_DIS^2/lfmm.gif, df=1, lower = FALSE)
 oys_rod_DIS.qv <- qvalue(adj.pv_rod_DIS)$qvalues
 oys_rod_DIS.FDR.1 <- as.vector(which(oys_rod_DIS.qv < 0.1))
 length(oys_rod_DIS.FDR.1)
@@ -686,7 +705,7 @@ invisible(lapply(oys_rod_DIS.FDR.1, write, "analysis/outlier_detection/outliers_
 
 ### LFMM ridge - Combined treatment (binary)
 ```{r eval=FALSE}
-oys_rod_CB.lfmm <- lfmm_ridge(Y=gen_rod, X=COMB_BIN, K=4)
+oys_rod_CB.lfmm <- lfmm_ridge(Y=gen_rod, X=COMB_BIN, K=lfmm.K)
 oys_rod_CB.pv <- lfmm_test(Y=gen_rod, X=COMB_BIN, lfmm=oys_rod_CB.lfmm, calibrate="gif")
 oys_rod_CB.pv$gif
 ```
@@ -712,6 +731,28 @@ cat("", file = "analysis/outlier_detection/outliers_lfmm2_CB.txt")
 invisible(lapply(oys_rod_CB.FDR.1, write, "analysis/outlier_detection/outliers_lfmm2_CB.txt", append=TRUE))
 ```
 
+### LFMM diagnostics
+These checks are how the settings at the top of this section were chosen. Run them after the three fits.
+```{r}
+fits <- list(CADO = oys_rod_CADO.pv, DIS = oys_rod_DIS.pv, CB = oys_rod_CB.pv)
+
+# 1. inflation factor LFMM estimates for each model (near 1 is good)
+round(sapply(fits, function(x) x$gif), 3)
+
+# 2. p-values under the estimated inflation factor: flat, with at most a small spike near 0
+par(mfrow = c(1, 3))
+for (n in names(fits)) hist(fits[[n]]$calibrated.pvalue, breaks = 50, main = n, xlab = "p-value")
+par(mfrow = c(1, 1))
+
+# 3. inflation factor for K = 1 to 8, on 100,000 random SNPs with minor allele frequency of 5% or more
+set.seed(1); idx <- sample(ncol(gen_rod), 1e5)
+af <- colMeans(gen_rod[, ..idx]) / 2
+Y  <- as.matrix(gen_rod[, idx[pmin(af, 1 - af) >= 0.05], with = FALSE])
+k.sweep <- sapply(1:8, function(k) sapply(list(CADO = CADO, DIS = DIS, CB = COMB_BIN), function(x) {
+  m <- lfmm_ridge(Y = Y, X = x, K = k); lfmm_test(Y = Y, X = x, lfmm = m, calibrate = "gif")$gif }))
+colnames(k.sweep) <- paste0("K", 1:8); round(k.sweep, 2)
+```
+
 ## Combine outliers and create BED file
 
 ### Map SNP indices to genomic positions
@@ -733,7 +774,7 @@ awk '{print $1 "\t" $2-1 "\t" $2}' ./results/all_lfmm2_outliers | bedtools sort 
 source activate ROD_CADO
 cd ./analysis/outlier_detection
 
-bcftools index --threads 20 ../raw.vcf/filtered/SNP.TRSdp10g1NSB.FIL.vcf.gz
+bcftools index --threads 48 ../raw.vcf/filtered/SNP.TRSdp10g1NSB.FIL.vcf.gz
 ```
 
 # FST and OutFLANK
@@ -786,7 +827,13 @@ popmap$TREAT <- c(rep("CONCON",20),rep("STRCON",20),rep("CONROD",20),rep("STRROD
 ```
 
 ```{r eval=FALSE}
-my_fst <- MakeDiploidFSTMat(G[], locusNames = paste0(CHR,"_", POS), popNames = popmap$TREAT)
+# use the parallel version of MakeDiploidFSTMat when its script is present, otherwise OutFLANK's own
+if (file.exists("./scripts/MakeDiploidFSTMat_parallel.R")) {
+  source("./scripts/MakeDiploidFSTMat_parallel.R")
+  my_fst <- MakeDiploidFSTMat_parallel(G[], locusNames = paste0(CHR,"_", POS), popNames = popmap$TREAT, cores = NCORES/2)
+} else {
+  my_fst <- MakeDiploidFSTMat(G[], locusNames = paste0(CHR,"_", POS), popNames = popmap$TREAT)
+}
 ```
 
 
@@ -2689,19 +2736,28 @@ cd strand_filtered/analysis/raw.vcf
 grep -A1 "only one strand" filtered/TRS.TRSdp5g75.nDNA.filterstats
 ```
 
-**Step 3. Make the analysis files and check them (about as long as these steps took the first
-time).** These are the three commands of *SNP filtering*, with the plain file names.
+**Step 3. Make the analysis files and check them.** The first command does the work of the two
+`vcftools` filters in *SNP filtering* with `bcftools`, in one pass: a site is dropped if any
+animal has depth under 10 or no genotype, or if any allele is under 1% frequency. On the first
+200,000 records of the calls with no strand filter it kept exactly the sites `vcftools` kept:
+138,976 of them, 10,038 with three or more alleles (checked 2026-12-10). The allele counts it reads (`AC`, `AN`) are the ones `PVCF_filter.sh`
+writes after the split. The other two commands are those of *SNP filtering*, with the plain
+file names.
 
 ```{bash eval=FALSE}
 source activate ROD_CADO
 cd strand_filtered/analysis/raw.vcf/filtered
-vcftools --gzvcf SNP.TRS.TRSdp5g75.nDNA.g1.maf01.FIL.vcf.gz --minDP 10 --recode --recode-INFO-all --stdout | vcftools --vcf - --max-missing 1.0 --maf 0.01 --recode --recode-INFO-all --stdout | bcftools view --threads 24 -O z -o SNP.TRSdp10g1.FIL.vcf.gz
+IN=SNP.TRS.TRSdp5g75.nDNA.g1.maf01.FIL.vcf.gz
+DROP='FMT/DP<10 || FMT/DP="." || GT="mis" || INFO/AC<0.01*INFO/AN || (INFO/AN-SUM(INFO/AC))<0.01*INFO/AN'
+bcftools query -f '%INFO/AC\t%INFO/AN\n' $IN | head -3                                           # must print numbers, not dots
+bcftools view --threads 24 -e "$DROP" -O z -o SNP.TRSdp10g1.FIL.vcf.gz $IN
+bcftools index --threads 24 SNP.TRSdp10g1.FIL.vcf.gz
 bcftools view --threads 40 -m2 -M2 -O z -o SNP.TRSdp10g1max2alleles.FIL.vcf.gz SNP.TRSdp10g1.FIL.vcf.gz
 plink2 --allow-extra-chr --make-bed --out TRSdp10g1.FIL --vcf SNP.TRSdp10g1max2alleles.FIL.vcf.gz
 
 # checks
-bcftools view -H --threads 16 SNP.TRSdp10g1.FIL.vcf.gz | wc -l                                  # fewer than the 15,536,892 in the NSB file
-bcftools view -H -t NC_035783.1:40836402-40836404 SNP.TRSdp10g1.FIL.vcf.gz | wc -l              # expect 0: the two artifact SNPs examined read by read
+bcftools index -n SNP.TRSdp10g1.FIL.vcf.gz                                                      # fewer than the 15,536,892 in the NSB file
+bcftools view -H -r NC_035783.1:40836402-40836404 SNP.TRSdp10g1.FIL.vcf.gz | wc -l              # expect 0: the two artifact SNPs examined read by read
 ```
 
 If step 2 stops early or the first check in step 3 prints 0, look at
@@ -2724,8 +2780,10 @@ sed -e '2s/^title: .*/title: "Strand-filtered re-analysis for Zyck et al. 2026 (
 ## Repeat the analyses
 
 Every chunk from *Diversity Metrics* down is run again with `strand_filtered/` as the working
-directory. Take the chunks from the copy, `Analysis_strand_filtered.Rmd`. Apart from the file
-names, nothing in them changes. Some `eval=FALSE` chunks need files that evaluated
+directory. Take the chunks from the copy, `Analysis_strand_filtered.Rmd`. Two things differ
+from the main analysis: the file names, and the LFMM settings (K = 1, the estimated inflation
+factor, and a 5% minor allele frequency cutoff), which switch on by themselves inside
+`strand_filtered/`. Some `eval=FALSE` chunks need files that evaluated
 chunks write, so work down the document in order the first time, then knit.
 
 Skip in `strand_filtered/`: SNP calling, SNP filtering (done in the three steps above), the
@@ -2739,7 +2797,7 @@ Run by hand, in this order (the `eval=FALSE` chunks):
 3. Outlier Detection: genotype file, strata and SNP index. Then, in R, the library chunk at
    the top and *Load genotype and environmental data* (it makes `clim.env_rod`, `gen_rod`,
    `CADO`, `DIS` and `COMB_BIN`), then the three `lfmm_ridge` chunks and their `save()` chunks.
-4. Index the filtered VCF.
+4. Index the filtered VCF: already done in step 3 above, so skip it.
 5. FST and OutFLANK: the `plink2` chunk and the popmap chunk. Then, in R, the evaluated chunks
    of that section down to `popmap$TREAT` (they make `G`, `CHR`, `POS` and `popmap`), then
    `MakeDiploidFSTMat` and its `save()`.
