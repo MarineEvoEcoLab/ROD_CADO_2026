@@ -2604,15 +2604,17 @@ go.panel <- function(d, title) {
     geom_hline(yintercept = -log10(0.01), linetype = "longdash", colour = "black", linewidth = .6) +
     geom_hline(yintercept = -log10(0.001), linetype = "solid", colour = "black", linewidth = .6) +
     geom_point(shape = 21) +
-    scale_size(range = c(2, 9), name = "Share of the\nterm's genes") +
+    scale_size(range = c(1.5, 8), limits = c(0, 1), name = "Share of the term's genes") +
     scale_fill_continuous(low = "#1AD3D1FF", high = "#4686FBFF", guide = "none") +
+    scale_x_discrete(labels = function(x) str_wrap(x, 38)) +      # long term names took the whole panel
     xlab('') +
     ylab('Enrichment score (-log10 p)') +
     ggtitle(title) +
     theme_bw() +
     facet_grid(vars(ontology), scales = "free", space = "free_y") +
     coord_flip() +
-    theme(strip.text.y = element_text(angle = 0, size = 8),
+    theme(strip.text.y = element_text(angle = 270, size = 8),
+          axis.text.y = element_text(size = 7, lineheight = 0.85),
           plot.title = element_text(face = "bold", size = 11))
 }
 
@@ -2620,9 +2622,11 @@ go.have <- names(go.res)[!sapply(go.res, is.null)]
 if (length(go.have)) {
   go.plots  <- lapply(go.have, function(s) go.panel(go.res[[s]], s))
   n.terms   <- max(sapply(go.have, function(s) length(unique(go.res[[s]]$Term))))
-  GO_plot   <- wrap_plots(go.plots, nrow = 1) + plot_annotation(tag_levels = "A")
+  # one size legend for all panels, on the same 0 to 1 scale, under the figure
+  GO_plot   <- wrap_plots(go.plots, nrow = 1) + plot_layout(guides = "collect") +
+    plot_annotation(tag_levels = "A") & theme(legend.position = "bottom")
 
-  open.png("figures/Figure4.png", width = 7.5 * length(go.have), height = max(5, 0.17 * n.terms + 2), res = 200)
+  open.png("figures/Figure4.png", width = 5.5 * length(go.have), height = max(5, 0.2 * n.terms + 2.5), res = 300)
   print(GO_plot)
   invisible(dev.off())
 } else cat("No enriched terms in either set\n")
