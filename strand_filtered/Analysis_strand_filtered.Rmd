@@ -846,11 +846,6 @@ load(fst_file)
 
 ```
 
-```{r}
-# 200,000 random SNPs: the shape is the same and the plot does not stall the session
-set.seed(1); i.plot <- sample(nrow(my_fst), min(2e5, nrow(my_fst)))
-plot(my_fst$He[i.plot], my_fst$FST[i.plot], pch = 16, cex = 0.3, xlab = "He", ylab = "FST")
-```
 
 
 ```{r}
@@ -887,6 +882,16 @@ plot.df <- plot.df[which(plot.df$Outlier == TRUE | plot.df$Outlier == FALSE),]
 
 
 ```
+
+```{r}
+c(Fstbar = out_trim$FSTNoCorrbar, df = out_trim$dfInferred)
+m <- sum(!is.na(P1$pvaluesRightTail))
+c(tests = m, min.p = min(P1$pvaluesRightTail, na.rm = TRUE), needed = 0.1 / m, min.q = min(P1$qvalues, na.rm = TRUE))
+head(P1[order(P1$pvaluesRightTail), c("LocusName", "He", "FST", "pvaluesRightTail", "qvalues")], 10)
+
+```
+
+
 
 ```{r}
 withr::with_options(c(scipen = 10), write(paste(plot.df$CHRR,plot.df$BP-1,plot.df$BP,plot.df$F,plot.df$Outlier, sep='\t'), "./analysis/FST/FST_Outflank.bed"))
@@ -1086,38 +1091,7 @@ permanova_result_combined <- adonis2(pc_scores_combined ~ popmap$TREAT, method =
 print(permanova_result_combined)
 ```
 
-## PCA of overlapping LFMM2 and OutFLANK outlier loci
 
-### Create overlapping outlier BED and VCF
-```{bash eval=FALSE}
-source activate ROD_CADO
-cd ./analysis
-
-# Extract loci shared between LFMM2 and OutFLANK
-bedtools intersect -a ./outlier_detection/results/outliers_lfmm2.bed -b ./FST/Outflank_outliers.bed > ./outlier_detection/results/outliers_overlap_lfmm2_outflank.bed
-
-wc -l ./outlier_detection/results/outliers_overlap_lfmm2_outflank.bed
-
-bcftools view --threads 20 -R ./outlier_detection/results/outliers_overlap_lfmm2_outflank.bed ./raw.vcf/filtered/SNP.TRSdp10g1.FIL.vcf.gz -O v -o ./outlier_detection/outliers_overlap.recode.vcf
-```
-
-### Load and analyze overlapping outliers
-```{r}
-vcf_out_overlap <- read.vcfR("analysis/outlier_detection/outliers_overlap.recode.vcf")
-rad_out_overlap.filt <- vcfR2genind(vcf_out_overlap, strata = strata_ROD, pop = popmap$TREAT)
-free.mem("vcf_out_overlap")
-```
-
-```{r}
-x_out_overlap <- scaleGen(rad_out_overlap.filt, NA.method = "mean")
-out_overlap_pca <- dudi.pca(x_out_overlap, center = FALSE, scale = FALSE, scannf = FALSE, nf = 4)
-pc_scores_overlap <- out_overlap_pca$li
-```
-
-```{r}
-permanova_result_overlap <- adonis2(pc_scores_overlap ~ popmap$TREAT, method = "euclidean")
-print(permanova_result_overlap)
-```
 
 # Figure 2 — Genome-wide LFMM association and focal outlier regions
 
@@ -1169,6 +1143,8 @@ genic.only    <- FALSE        # TRUE skips SNPs with no overlapping gene (pvalue
 flank         <- 12000        # bp either side of the focal SNP
 binsize       <- 500          # bp, for the focal-region diversity tracks
 smooth.bins   <- 8            # centred rolling mean over this many bins; 1 = raw
+trim.edges    <- TRUE         # drop the bins at each window edge that cannot be smoothed; they
+                              # were drawn raw and showed as spikes at both ends of every track
 ins.top       <- "FST"       # top row of the focal panels: "LFMM" or "FST"
 strip.theme   <- NA           # show the GO theme on the panel strip; NA = always (3-row label)
 
@@ -1238,7 +1214,18 @@ gene.labels <- c(
   LOC111122175 = "polycystin-2",      LOC111125411 = "protocadherin b8",
   LOC111108439 = "semaphorin rec.",   LOC111118776 = "Cul2-RING Ub", 
   LOC111124421 = "UNCH/Mucin-like",   LOC111136420 = "glutathione hydrolase-like",
-  LOC111099737 = "MsrB-like",         LOC111108426 = "DOCK3-like")
+  LOC111099737 = "MsrB-like",         LOC111108426 = "DOCK3-like",
+  # The four genic outliers of the strand-filtered analysis. Short forms of the RefSeq product
+  # names in KEGG (entries cvn:<GeneID>, read 2026-12-16); gene positions there match the gene BED.
+  #   LOC111120770  2-iminobutanoate/2-iminopropanoate deaminase-like
+  #   LOC111122350  laminin subunit alpha-2-like
+  #   LOC111127220  E3 ubiquitin-protein ligase HERC2-like
+  #   LOC111106619  dual serine/threonine and tyrosine protein kinase-like
+  # The two intergenic outliers sit just before the start of a gene (same source):
+  #   NC_035780.1:1819401   2,045 bp before LOC111103171, homeobox protein Hox-A1-like (LOW QUALITY PROTEIN)
+  #   NC_035784.1:90975931    192 bp before LOC111135787, matrix metallopeptidase-21-like
+  LOC111120770 = "imine deaminase",   LOC111122350 = "laminin alpha-2",
+  LOC111127220 = "HERC2 E3 ligase",   LOC111106619 = "dual-spec kinase")
 
 
 ```
@@ -1598,14 +1585,15 @@ grab.focal <- function(d, valcol, metric) {
   }))
 }
 
-# centred rolling mean across `smooth.bins` bins, per region x treatment; edges keep raw values
+# centred rolling mean across `smooth.bins` bins, per region x treatment. The first and last
+# few bins have no full window: with trim.edges they are dropped, otherwise they keep raw values.
 smooth.track <- function(dt, k) {
   if (k <= 1) return(dt)
   dt[order(rel), value := {
     sm <- frollmean(value, k, align = "center", na.rm = TRUE)
-    fifelse(is.na(sm), value, sm)
+    if (trim.edges) sm else fifelse(is.na(sm), value, sm)
   }, by = .(region, Treatment, metric)]
-  dt[]
+  if (trim.edges) dt[!is.na(value)] else dt[]
 }
 
 fig2.ins.df <- smooth.track(rbind(
@@ -1628,9 +1616,11 @@ top.rows[, `:=`(metric = factor(top.lab, levels = metric.lv),
 # pushed it straight past the panel's top edge and got clipped. Sideways stays inside.
 mark.dx <- 1.5   # kb; tune alongside flank/scale_x_continuous breaks if it crowds
 merged.lab <- focal$lab[focal$n_snps > 1]
-top.marks <- top.rows[is.focal == TRUE & region %in% merged.lab,
-                      .(rel = mean(rel) + mark.dx, value = max(value, na.rm = TRUE)),
-                      by = region]
+# skipped when no panel holds merged SNPs; an empty selection made max() warn
+top.marks <- if (length(merged.lab))
+  top.rows[is.focal == TRUE & region %in% merged.lab,
+           .(rel = mean(rel) + mark.dx, value = max(value, na.rm = TRUE)), by = region] else
+  top.rows[0, .(region, rel, value)]
 if (nrow(top.marks)) top.marks[, metric := factor(top.lab, levels = metric.lv)]
 
 fig2.ins <- ggplot(fig2.ins.df, aes(x = rel, y = value, colour = Treatment)) +
@@ -1663,6 +1653,10 @@ if (preview) fig2.ins
 free.mem("lfmm.man", "top.src")
 ```
 
+```{r}
+nrow(top.marks); lfmm.ymax
+
+```
 ## Assemble
 
 ```{r}
@@ -1899,6 +1893,103 @@ open.png("figures/Figure3.png", width = 10, height = 6, res = 300)
 print(meadow.plot)
 invisible(dev.off())
 ```
+
+## Check: shared candidate windows against a different reference
+
+A candidate window that turns up in the combined treatment (STRROD) and in a single treatment
+is of more interest than one seen once. But every comparison above uses the same control, so a
+window where CONCON happens to be unusual shows up in all of them at once. This check asks
+whether a shared window still stands out when the reference is changed.
+
+For a window shared by STRROD and one single treatment, the other single treatment is the new
+reference. Example: a window shared by STRROD and CONROD is compared against STRCON. The window
+"holds" if F~ST~ against the new reference is in the top `alt.q` of windows genome-wide for
+both treatments. A window where all three treatments differ from the control has no treatment
+left to use as a reference, so it cannot be told apart from a control effect this way.
+
+Like the candidate rule itself, this is descriptive.
+
+```{bash}
+source activate ROD_CADO
+set -e
+W=5000; TAG=$((W / 1000))kb      # same W as the meadow grid chunk
+VCF=$PWD/analysis/raw.vcf/filtered/SNP.TRSdp10g1.FIL.vcf.gz
+ND=$PWD/analysis/diversity_statistics/nd
+FST=$PWD/analysis/FST/pairwise
+
+# the three treatment-against-treatment pairs; skipped when the output is already there
+cd $FST
+for pair in "str-con con-rod" "str-con str-rod" "con-rod str-rod"; do
+  set -- $pair
+  [ -s $1_vs_$2.$TAG.windowed.weir.fst ] && continue
+  vcftools --gzvcf $VCF --weir-fst-pop $ND/$1.txt --weir-fst-pop $ND/$2.txt \
+    --fst-window-size $W --fst-window-step $W --out $1_vs_$2.$TAG 2> $1_vs_$2.$TAG.err &
+done
+wait
+
+for pair in "str-con con-rod" "str-con str-rod" "con-rod str-rod"; do
+  set -- $pair
+  [ -s $1_vs_$2.$TAG.windowed.weir.fst ] || { echo "missing or empty: $1_vs_$2.$TAG.windowed.weir.fst" >&2; exit 1; }
+done
+```
+
+```{r}
+alt.q <- 0.95    # a shared window holds if FST against the new reference is in this top share
+
+# candidate windows by treatment, then the windows STRROD shares with a single treatment
+cand.by <- meadow[CAND == TRUE, .(CHROM, BIN_START, TRT = sub(" vs .*", "", as.character(COMP)))]
+shared  <- cand.by[, .(set = paste(TRT[order(match(TRT, treat.lv))], collapse = "+"), n = .N),
+                   by = .(CHROM, BIN_START)][n >= 2 & grepl("STRROD", set)]
+
+# windowed FST for any pair of treatments, with each window's genome-wide percentile
+pair.name <- function(a, b) paste(treat.lv[sort(match(c(a, b), treat.lv))], collapse = "-")
+pair.fst  <- function(a, b) {
+  ab <- treat.lv[sort(match(c(a, b), treat.lv))]
+  f  <- fread(sprintf("analysis/FST/pairwise/%s_vs_%s%s.windowed.weir.fst",
+                      trt.file(ab[1]), trt.file(ab[2]), meadow.tag))
+  f  <- f[CHROM %in% names(chr.map) & N_VARIANTS >= meadow.min.snps,
+          .(CHROM, BIN_START, FST = WEIGHTED_FST)]
+  f[, PCT := frank(FST) / .N]
+  f
+}
+
+all.pairs <- t(combn(treat.lv, 2))
+alt <- rbindlist(lapply(seq_len(nrow(all.pairs)), function(i) {
+  f <- pair.fst(all.pairs[i, 1], all.pairs[i, 2])
+  f[shared[, .(CHROM, BIN_START, set)], on = .(CHROM, BIN_START)][
+    , PAIR := pair.name(all.pairs[i, 1], all.pairs[i, 2])]
+}))
+pct <- dcast(alt, CHROM + BIN_START + set ~ PAIR, value.var = "PCT")
+
+# observed heterozygosity in all four treatments at the same windows
+ho <- dcast(div[shared[, .(CHROM, BIN_START)], on = .(CHROM, BIN_START)],
+            CHROM + BIN_START ~ TREAT, value.var = "OBS_HET")
+setnames(ho, treat.lv, paste0("Ho.", treat.lv))
+
+shared.check <- merge(pct, ho, by = c("CHROM", "BIN_START"))
+shared.check[, verdict := NA_character_]
+for (i in seq_len(nrow(shared.check))) {
+  s <- strsplit(shared.check$set[i], "+", fixed = TRUE)[[1]]
+  o <- setdiff(treat.lv, c(s, meadow.ref))                 # the treatment left to use as a reference
+  v <- if (!length(o)) "all three differ from control: cannot be separated" else {
+    p <- unlist(lapply(s, function(a) shared.check[[pair.name(a, o)]][i]))
+    if (anyNA(p)) "not testable (too few SNPs)" else
+      if (all(p >= alt.q)) paste("holds against", o) else paste("does not hold against", o)
+  }
+  set(shared.check, i, "verdict", v)
+}
+shared.check[, CHR := chr.map[CHROM]]
+setorder(shared.check, CHR, BIN_START)
+
+shared.check[, .N, by = .(CHR, set, verdict)]
+fwrite(shared.check, "analysis/FST/pairwise/meadow_shared_check.csv")
+```
+
+Reading it: the six columns named for a pair of treatments are percentiles (1 = the highest
+F~ST~ in the genome for that pair). In a window that holds, the two treatments that share it are
+both far from the new reference and close to each other. In a window that does not hold, the
+treatments are close to each other and to the new reference, and only the control is far from
+all of them.
 
 ## Figure S4 — Read-depth check for copy-number variants
 
@@ -2190,9 +2281,11 @@ Reading it:
 
 ## Figure S3 — PCA of outlier loci
 
-Four panels, one per outlier set: (A) LFMM2 (all three models), (B) OutFLANK, (C) union,
-(D) LFMM2 ∩ OutFLANK. Reuses the dudi.pca and PERMANOVA objects from the
-*Validate … with PCA and PERMANOVA* sections above; nothing is recomputed.
+Three panels, one per outlier set: (A) LFMM2 (all three models), (B) OutFLANK, (C) union.
+There is no LFMM2 ∩ OutFLANK panel because no SNP is an outlier in both tests here. Reuses the
+dudi.pca and PERMANOVA objects from the *Validate … with PCA and PERMANOVA* sections above;
+nothing is recomputed. A set with one SNP (OutFLANK here) has a single axis, so its panel shows
+PC1 only, with no ellipses.
 
 Axis % here is PC eigenvalue / total inertia (`$eig`). The single-set plots this figure
 replaced (now in `Archive.Rmd`) divided by PC1 + PC2 only, which overstated both axes. These
@@ -2203,25 +2296,26 @@ call the PERMANOVA descriptive.
 pca.sets <- list(
   "A  LFMM2"            = list(pca = out_lfmm_all_pca, perm = permanova_result_lfmm_all),
   "B  OutFLANK"         = list(pca = out_outflank_pca, perm = permanova_result_outflank),
-  "C  LFMM2 ∪ OutFLANK" = list(pca = out_combined_pca, perm = permanova_result_combined),
-  "D  LFMM2 ∩ OutFLANK" = list(pca = out_overlap_pca,  perm = permanova_result_overlap)
+  "C  LFMM2 ∪ OutFLANK" = list(pca = out_combined_pca, perm = permanova_result_combined)
 )
 n.snps <- c(nLoc(rad_out_lfmm_all.filt), nLoc(rad_out_outflank.filt),
-            nLoc(rad_out_combined.filt), nLoc(rad_out_overlap.filt))
+            nLoc(rad_out_combined.filt))
 
 pca.panel <- function(x, title, n) {
   pve <- 100 * x$pca$eig / sum(x$pca$eig)
-  df  <- data.frame(PC1 = x$pca$li[, 1], PC2 = x$pca$li[, 2],
+  two <- ncol(x$pca$li) >= 2                    # a one-SNP set has a single axis
+  df  <- data.frame(PC1 = x$pca$li[, 1], PC2 = if (two) x$pca$li[, 2] else 0,
                     Treatment = factor(poplist.names, levels = c("CONCON", "STRCON", "CONROD", "STRROD")))
   lab <- sprintf("%d SNPs\nPERMANOVA R² = %.2f, p = %s", n,
                  x$perm$R2[1], format(x$perm$`Pr(>F)`[1], digits = 2))
   ggplot(df, aes(PC1, PC2, colour = Treatment)) +
     geom_point(size = 1.8, alpha = 0.8) +
-    stat_ellipse(linewidth = 0.4) +
+    {if (two) stat_ellipse(linewidth = 0.4)} +
     scale_colour_manual(values = col_pal) +
     annotate("text", x = -Inf, y = Inf, label = lab, hjust = -0.05, vjust = 1.2, size = 2.8) +
     labs(title = title,
-         x = sprintf("PC1 (%.1f%%)", pve[1]), y = sprintf("PC2 (%.1f%%)", pve[2])) +
+         x = sprintf("PC1 (%.1f%%)", pve[1]),
+         y = if (two) sprintf("PC2 (%.1f%%)", pve[2]) else "no second axis") +
     theme_classic(base_size = 10) +
     theme(plot.title = element_text(face = "bold", size = 10))
 }
