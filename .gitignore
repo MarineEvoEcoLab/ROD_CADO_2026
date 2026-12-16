@@ -19,9 +19,8 @@ analysis/figure2/focal_fst_persnp.txt
 *.bak
 *.bak-*
 
-# Strand-filtered re-analysis: the Rmd copy is generated from Analysis.Rmd at render time,
-# and the figure-2 intermediates are regenerated there as they are in analysis/
-strand_filtered/Analysis_strand_filtered.Rmd
+# Strand-filtered analysis: strand_filtered/Analysis_strand_filtered.Rmd is tracked (its own
+# source file since 2026-12-16). The figure-2 intermediates are regenerated there as in analysis/
 strand_filtered/analysis/figure2/*.focal.*
 strand_filtered/analysis/figure2/focal_bins.bed
 strand_filtered/analysis/figure2/regions.bed

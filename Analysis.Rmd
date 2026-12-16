@@ -15,9 +15,10 @@ This scripts assumes the directory structure of the github repository and that a
 
 Analyses that are no longer part of the pipeline are kept, unevaluated, in `Archive.Rmd`.
 
-The last section, *Strand-bias artifact: filter and re-analysis*, applies a strand filter and
-repeats every analysis on the filtered calls in `strand_filtered/`. Everything before it runs on
-the calls with no strand-bias filter, whose file names carry `NSB`.
+The last section, *Strand-bias artifact: filter and re-analysis*, explains the strand filter and
+makes the strand-filtered calls in `strand_filtered/`. The analysis of those calls is a separate
+file, `strand_filtered/Analysis_strand_filtered.Rmd`. Everything in this file runs on the calls
+with no strand-bias filter, whose file names carry `NSB`.
 
 ```{r}
 library(OutFLANK)
@@ -606,11 +607,13 @@ cp -f ../../other_files/strata_ROD_tab .
 ### Create SNP index file
 ```{bash eval=FALSE}
 source activate ROD_CADO
-# the same cutoff as the genotype file above, so the two list the same SNPs in the same order
-[ "$(basename "$PWD")" = "strand_filtered" ] && MAFQ="-q 0.05:minor" || MAFQ=""
+# the same cutoff as the genotype file above, so the two list the same SNPs in the same order.
+# MAC*20>=AN means minor allele count / allele number >= 0.05, in whole numbers. Do not use
+# "-q 0.05:minor" here: it drops SNPs at exactly 5%, which plink2 --maf 0.05 keeps (found 2026-12-15).
+[ "$(basename "$PWD")" = "strand_filtered" ] && MAFQ=(-i 'MAC*20>=INFO/AN') || MAFQ=()
 cd ./analysis/outlier_detection
 
-bcftools view --threads 60 -m 2 -M 2 $MAFQ ../raw.vcf/filtered/SNP.TRSdp10g1NSB.FIL.vcf.gz | bcftools query -f '%CHROM\t%POS\n'  > totalloci
+bcftools view --threads 60 -m 2 -M 2 "${MAFQ[@]}" ../raw.vcf/filtered/SNP.TRSdp10g1NSB.FIL.vcf.gz | bcftools query -f '%CHROM\t%POS\n'  > totalloci
 NUM=(`cat totalloci | wc -l`)
 paste <(seq 1 $NUM) totalloci > loci.plus.index
 
@@ -2640,9 +2643,9 @@ if (!is.null(go.model.all)) {
 # Strand-bias artifact: filter and re-analysis
 
 Added 2026-12-09. Everything above this heading was run on `SNP.TRSdp10g1NSB.FIL.vcf.gz`, which
-has no strand filter (NSB: no strand-bias filter). This section applies one and then repeats every analysis above on the
-filtered calls. The repeat runs the same chunks in a parallel folder, `strand_filtered/`, so
-the two sets of results differ only in the filter and sit side by side.
+has no strand filter (NSB: no strand-bias filter). This section applies one. The analyses are
+then repeated on the filtered calls in a parallel folder, `strand_filtered/`, from that folder's
+own file, so the two sets of results sit side by side.
 
 ## Why
 
@@ -2764,66 +2767,17 @@ If step 2 stops early or the first check in step 3 prints 0, look at
 `strand_filtered/analysis/raw.vcf/PVCF_filter.strand.log` and at
 `TRS.TRSdp5g75.nDNA.filter.errors` in the same folder before running anything else.
 
-## Make the working copy
+## The strand-filtered analysis
 
-The repeat runs from a copy of this file, `strand_filtered/Analysis_strand_filtered.Rmd`. In the
-copy, the `NSB` file names above this section become the names used inside `strand_filtered/`.
-Make it again whenever `Analysis.Rmd` changes. Edit `Analysis.Rmd`, never the copy.
+The analysis of the strand-filtered calls is its own file,
+`strand_filtered/Analysis_strand_filtered.Rmd`, run with `strand_filtered/` as the working
+directory. It is edited directly and is no longer generated from this file (it was until
+2026-12-16). It differs from this file in the calls it reads, in its LFMM settings (K = 1, the
+estimated inflation factor, a 5% minor allele frequency cutoff), in how Figure 2 chooses its
+panels, and in removing large objects once they are used. Its last section gives the order to
+run its by-hand chunks.
 
-```{bash eval=FALSE}
-sed -e '2s/^title: .*/title: "Strand-filtered re-analysis for Zyck et al. 2026 (generated from Analysis.Rmd, do not edit)"/' \
-    -e '/^Sys.setenv(DISPLAY = "")/a stopifnot("run this copy from strand_filtered/" = basename(getwd()) == "strand_filtered")' \
-    -e '1,/^# Strand-bias artifact: filter and re-analysis/ s/TRSdp10g1NSB/TRSdp10g1/g' \
-    Analysis.Rmd > strand_filtered/Analysis_strand_filtered.Rmd
-```
-
-## Repeat the analyses
-
-Every chunk from *Diversity Metrics* down is run again with `strand_filtered/` as the working
-directory. Take the chunks from the copy, `Analysis_strand_filtered.Rmd`. Two things differ
-from the main analysis: the file names, and the LFMM settings (K = 1, the estimated inflation
-factor, and a 5% minor allele frequency cutoff), which switch on by themselves inside
-`strand_filtered/`. Some `eval=FALSE` chunks need files that evaluated
-chunks write, so work down the document in order the first time, then knit.
-
-Skip in `strand_filtered/`: SNP calling, SNP filtering (done in the three steps above), the
-`vkrc` environment set-up, and the GO annotation download and gene-to-GO mapping.
-
-Run by hand, in this order (the `eval=FALSE` chunks):
-
-1. Diversity Metrics: both *Calculate from vcf files* chunks, the `popStats` chunk and the
-   `vk tajima` chunk.
-2. PCA: the `plink2 --maf 0.05` chunk.
-3. Outlier Detection: genotype file, strata and SNP index. Then, in R, the library chunk at
-   the top and *Load genotype and environmental data* (it makes `clim.env_rod`, `gen_rod`,
-   `CADO`, `DIS` and `COMB_BIN`), then the three `lfmm_ridge` chunks and their `save()` chunks.
-4. Index the filtered VCF: already done in step 3 above, so skip it.
-5. FST and OutFLANK: the `plink2` chunk and the popmap chunk. Then, in R, the evaluated chunks
-   of that section down to `popmap$TREAT` (they make `G`, `CHR`, `POS` and `popmap`), then
-   `MakeDiploidFSTMat` and its `save()`.
-6. Outlier Overlap and Annotation: every bash chunk.
-7. Figure 2: the re-bin chunk, after the *Candidate regions* chunk has written
-   `candidate_regions.bed`.
-8. Figure S4: the depth chunk. Figure S1: the KING and chr 7 chunk.
-9. Gene Ontology: *Identifying genes for candidate loci* and *Extract GO terms for candidate
-   genes*.
-
-Two things differ in the filtered run:
-
-* There is no `analysis/figure2/focal_loci.csv` in `strand_filtered/`, so Figure 2 shows the
-  most significant SNPs (`focal.by = "pvalue"`) until a list is chosen for the filtered results.
-* The interpretive text above was written for the unfiltered results. Read the numbers and
-  figures of the filtered run, not that text.
-
-The render works on the copy. Make the copy again first (*Make the working copy*) if
-`Analysis.Rmd` has changed. Output is `strand_filtered/Analysis_strand_filtered.md` and
-`strand_filtered/figures/`.
-
-```{bash eval=FALSE}
-source activate ROD_CADO
-cd strand_filtered
-Rscript-4.3.2 -e 'rmarkdown::render("Analysis_strand_filtered.Rmd")'
-```
+The two chunks below run here on the outliers of this file (the calls with no strand filter).
 
 ## Check: which animals carry the outlier alleles
 
