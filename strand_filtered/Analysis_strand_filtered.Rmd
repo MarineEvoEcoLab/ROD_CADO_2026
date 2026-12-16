@@ -2329,7 +2329,7 @@ invisible(dev.off())
 fig.s.pca
 ```
 
-# Gene Ontology Enrichment Analysis — Combined Outliers (LFMM2 ∪ OutFLANK)
+# Gene Ontology Enrichment Analysis — formal outliers and meadow plot candidates
 Original analysis by Amy Zyck, edits by JBP
 
 ## Identifying genes for candidate loci
@@ -2423,212 +2423,87 @@ topDiffGenes <- function(allScore) {
 }
 ```
 
-### Biological Processes
+## Three gene sets, one enrichment
+
+The same enrichment is run on three sets of candidate genes, so they can be read side by side:
+
+* **LFMM2 and OutFLANK outliers:** genes that hold an outlier SNP from either formal test
+  (`Sig.gene.ROD.CADO.LOC`, made above).
+* **Meadow plot candidates:** genes that overlap a candidate window in Figure 3, from any of the
+  three comparisons. `go.meadow.set` chooses every candidate window (`"all"`) or only the stacks
+  (`"stacks"`: runs of `dp.min.run` or more windows within `dp.gap`, as in the depth check).
+* **Formal outliers plus meadow stacks:** the first set together with the genes in a meadow
+  stack, leaving out the stacks inside the chr 7 haplotype block (`blk.start` to `blk.end` in the
+  Figure S1 section). The block is one long parental haplotype, so its genes say nothing about
+  which gene matters. This is the set of loci with the most support: 11 genes with a GO
+  annotation when it was first built (2026-12-16).
+
+The separate analyses of the three LFMM2 models and of the LFMM2 ∩ OutFLANK overlap are gone: two
+of the models have no outliers here and the overlap is empty.
+
+All three are descriptive, and all three are weak tests:
+
+* The formal outliers sit in four genes. With four genes, any term annotated to one of them can
+  pass p < 0.05, so this panel describes those genes more than it tests anything.
+* Most meadow candidate genes come from isolated windows, and the candidate rule returns windows
+  even when nothing is under selection. Genes in a stack are neighbours and are not independent.
+* The combined set is small, and several of its genes sit side by side in the two chr 8 stacks,
+  so a term shared by neighbours (two DOCK genes, for example) counts twice.
+
+For every set a gene is assigned by position (it overlaps the SNP or the window); only `LOC`
+genes with a GO annotation enter the test; the gene universe, the `weight01` algorithm, Fisher's
+exact test and the p < 0.05 cut-off are the same.
+
+Depends on `meadow`, `meadow.win`, `dp.gap` and `dp.min.run` from the Figure 3 and Figure S4
+sections, and on `blk.start` and `blk.end` from the Figure S1 section.
+
+### Meadow plot candidate genes
 
 ```{r}
-GO_OUT_BP <- new("topGOdata", ontology="BP", gene2GO=gene2go_topgo, allGenes=out_GeneList, annot = annFUN.gene2GO, geneSel=topDiffGenes)
-```
-
-```{r}
-GO_OUT_BP_FE <- runTest(GO_OUT_BP, algorithm="weight01", statistic="fisher")
-```
-
-```{r}
-GO_OUT_BP_En <- GenTable(GO_OUT_BP, Fisher = GO_OUT_BP_FE, orderBy = "Fisher", topNodes = 100, numChar = 100)
-```
-
-```{r}
-GO_OUT_BP_En$Fisher <- as.numeric(GO_OUT_BP_En$Fisher)
-GO_OUT_BP_En_sig <- GO_OUT_BP_En[GO_OUT_BP_En$Fisher < 0.05,]
-```
-
-```{r}
-# Separate GO terms
-out_gene2go_sep <- out_gene2go %>%
-  separate_rows(GeneOntologyIDs, sep = ";")
-
-out_gene2go_sep$GeneOntologyIDs <- trimws(out_gene2go_sep$GeneOntologyIDs)
-GO_OUT_BP_En_sig$GO.ID <- trimws(GO_OUT_BP_En_sig$GO.ID)
-
-GO_OUT_BP_En_sig_gene <- out_gene2go_sep %>%
-  left_join(GO_OUT_BP_En_sig, by = c("GeneOntologyIDs" = "GO.ID")) %>%
-  na.omit()
-
-GO_OUT_BP_En_sig_gene$ontology <- "Biological Processes"
-```
-
-### Cellular Components
-
-```{r}
-GO_OUT_CC <- new("topGOdata", ontology="CC", gene2GO=gene2go_topgo, allGenes=out_GeneList, annot = annFUN.gene2GO, geneSel=topDiffGenes)
-```
-
-```{r}
-GO_OUT_CC_FE <- runTest(GO_OUT_CC, algorithm="weight01", statistic="fisher")
-```
-
-```{r}
-GO_OUT_CC_En <- GenTable(GO_OUT_CC, Fisher = GO_OUT_CC_FE, orderBy = "Fisher", topNodes = 100, numChar = 100)
-```
-
-```{r}
-GO_OUT_CC_En$Fisher <- as.numeric(GO_OUT_CC_En$Fisher)
-GO_OUT_CC_En_sig <- GO_OUT_CC_En[GO_OUT_CC_En$Fisher < 0.05,]
-```
-
-```{r}
-GO_OUT_CC_En_sig$GO.ID <- trimws(GO_OUT_CC_En_sig$GO.ID)
-
-GO_OUT_CC_En_sig_gene <- out_gene2go_sep %>%
-  left_join(GO_OUT_CC_En_sig, by = c("GeneOntologyIDs" = "GO.ID")) %>%
-  na.omit()
-
-GO_OUT_CC_En_sig_gene$ontology <- "Cellular Components"
-```
-
-### Molecular Functions
-
-```{r}
-GO_OUT_MF <- new("topGOdata", ontology="MF", gene2GO=gene2go_topgo, allGenes=out_GeneList, annot = annFUN.gene2GO, geneSel=topDiffGenes)
-```
-
-```{r}
-GO_OUT_MF_FE <- runTest(GO_OUT_MF, algorithm="weight01", statistic="fisher")
-```
-
-```{r}
-GO_OUT_MF_En <- GenTable(GO_OUT_MF, Fisher = GO_OUT_MF_FE, orderBy = "Fisher", topNodes = 100, numChar = 100)
-```
-
-```{r}
-GO_OUT_MF_En$Fisher <- as.numeric(GO_OUT_MF_En$Fisher)
-GO_OUT_MF_En_sig <- GO_OUT_MF_En[GO_OUT_MF_En$Fisher < 0.05,]
-```
-
-```{r}
-GO_OUT_MF_En_sig$GO.ID <- trimws(GO_OUT_MF_En_sig$GO.ID)
-
-GO_OUT_MF_En_sig_gene <- out_gene2go_sep %>%
-  left_join(GO_OUT_MF_En_sig, by = c("GeneOntologyIDs" = "GO.ID")) %>%
-  na.omit()
-
-GO_OUT_MF_En_sig_gene$ontology <- "Molecular Functions"
-```
-
-### Combine all ontologies
-
-```{r}
-GO_OUT_En_sig_gene <- rbind(GO_OUT_BP_En_sig_gene, GO_OUT_CC_En_sig_gene, GO_OUT_MF_En_sig_gene)
-free.mem("GO_OUT_BP", "GO_OUT_CC", "GO_OUT_MF", "GO_OUT_BP_FE", "GO_OUT_CC_FE", "GO_OUT_MF_FE")
-```
-
-```{r}
-merged_out_genes <- GO_OUT_En_sig_gene %>%
-  mutate(prop.sig.genes = Significant/Annotated)
-
-# Save unique instances of gene/GO pairs
-merged_out_genes <- unique(merged_out_genes)
-```
-
-```{r}
-write.csv(merged_out_genes, "analysis/GO/ROD_OUT_GO_en_sig_gene.csv")
-```
-
-### Figure S5 — GO enrichment, union of outliers
-
-In every GO plot the y-axis is -log~10~ of the Fisher p-value, so the dashed line marks
-p = 0.01 and the solid line p = 0.001. The axis has no upper limit, so no term is dropped.
-
-```{r}
-GO_plot <- ggplot(merged_out_genes, aes(x = Term, y = -log10(Fisher), size = prop.sig.genes, fill = -log10(Fisher))) +
-  expand_limits(y = c(1, 3)) +
-  geom_hline(yintercept = -log10(0.01), linetype = "longdash", colour = "black", linewidth = .6) +
-  geom_hline(yintercept = -log10(0.001), linetype = "solid", colour = "black", linewidth = .6) +
-  geom_point(shape = 21) + 
-  scale_size(range = c(2, 12)) + 
-  scale_fill_continuous(low = "#1AD3D1FF", high = "#4686FBFF") +
-  xlab('') + 
-  ylab('Enrichment score (-log10 p)') +
-  theme_bw() +
-  facet_grid(vars(ontology), scales = "free", space = "free_y") +
-  coord_flip()
-
-GO_plot
-```
-
-```{r}
-png(filename = "figures/FigureS5.png",
-    type = "cairo",
-    width = 2000,
-    height = 2000,
-    res = 200,
-    bg = "transparent")
-
-print(GO_plot)
-dev.off()
-```
-
-# Gene Ontology Enrichment Analysis — per LFMM2 model
-
-The union analysis above pools every outlier. This section runs the same enrichment once per
-LFMM2 model (CADO, Disease, Combined), so the Discussion can say what each model selected and
-whether the models share any term.
-
-Everything matches the union analysis: a SNP is assigned to a gene when it falls inside the
-gene's interval in `sorted.ref3.0.gene.bed`; only `LOC` genes with a GO annotation enter the
-test; the gene universe, the `weight01` algorithm, Fisher's exact test and the p < 0.05 cut-off
-are unchanged. The gene assignment is done in R here, so there is no extra bash step. The rule
-was checked against the tracked union files: it returns the 97 genes in `Sig.gene.ROD.CADO.LOC`
-and the 80 of them that carry a GO annotation.
-
-Read the single-stressor results as descriptive. The CADO model has 5 outlier SNPs and the
-Disease model 3, so each enrichment rests on a handful of genes, and a term annotated to one of
-them will often pass p < 0.05.
-
-Depends on `all_genes`, `all_gene2go`, `cand_genes`, `gene2go_topgo`, `topDiffGenes` and
-`merged_out_genes` from the union GO section.
-
-## Assign outlier SNPs to genes, per model
-
-```{r}
-go.models <- c(CADO     = "analysis/outlier_detection/results/outliers_lfmm2_CADO_098.loci.txt",
-               Disease  = "analysis/outlier_detection/results/outliers_lfmm2_DIS_098.loci.txt",
-               Combined = "analysis/outlier_detection/results/outliers_lfmm2_CB.loci.txt")
+go.meadow.set <- "all"     # "all" = every candidate window | "stacks" = stacks only
 
 go.gene.bed <- fread("./other_files/sorted.ref3.0.gene.bed", header = FALSE, sep = "\t",
                      select = c(1, 2, 3, 10), col.names = c("CHROM", "GSTART", "GEND", "ATTR"))
 go.gene.bed[, GENE := str_match(ATTR, "gene=([^;]+)")[, 2]]
 go.gene.bed <- go.gene.bed[grepl("^LOC", GENE)]
 
-# Same overlap rule as `bedtools intersect` on a 1-bp SNP interval: GSTART < POS <= GEND.
-snp.genes <- function(loci.file) {
-  loci <- fread(loci.file, header = FALSE, col.names = c("SNP.CHROM", "SNP.POS"))
-  hits <- unlist(lapply(seq_len(nrow(loci)), function(i) {
-    chr.i <- loci$SNP.CHROM[i]
-    pos.i <- loci$SNP.POS[i]
-    go.gene.bed[CHROM == chr.i & GSTART < pos.i & GEND >= pos.i, GENE]
-  }))
-  sort(unique(as.character(hits)))
-}
+# candidate windows by treatment, with the size of the run each belongs to
+cand.w <- meadow[CAND == TRUE, .(TRT = sub(" vs .*", "", as.character(COMP)), CHROM, BIN_START)]
+setorder(cand.w, TRT, CHROM, BIN_START)
+cand.w[, run := cumsum(c(TRUE, diff(BIN_START) > dp.gap)), by = .(TRT, CHROM)]
+cand.w[, n.run := .N, by = .(TRT, CHROM, run)]
+cand.w[, `:=`(stack    = n.run >= dp.min.run,
+              chr7.blk = CHROM == "NC_035786.1" & BIN_START >= blk.start & BIN_START <= blk.end)]
 
-go.model.snps  <- sapply(go.models, function(f) nrow(fread(f, header = FALSE)))
-go.model.genes <- lapply(go.models, snp.genes)
+# genes overlapping a window (the BED start is 0-based, the window start 1-based)
+win.genes <- function(chr, start)
+  go.gene.bed[CHROM == chr & GEND >= start & GSTART < start + meadow.win - 1, GENE]
 
-go.model.gene.tab <- rbindlist(lapply(names(go.model.genes), function(m) {
-  d <- data.table(gene_name = go.model.genes[[m]])
-  d[, `:=`(model = m, has.GO = gene_name %in% all_genes)]
-  d
-}))
-setcolorder(go.model.gene.tab, c("model", "gene_name", "has.GO"))
-fwrite(go.model.gene.tab, "analysis/GO/LFMM2_per_model_genes.csv")
+mg <- cand.w[, .(gene_name = win.genes(CHROM, BIN_START)),
+             by = .(TRT, CHROM, BIN_START, stack, chr7.blk)]
+meadow.gene.tab <- mg[, .(treatments        = paste(unique(TRT[order(match(TRT, treat.lv))]), collapse = "+"),
+                          windows           = uniqueN(BIN_START),
+                          in.stack          = any(stack),
+                          in.stack.not.chr7 = any(stack & !chr7.blk)),
+                      by = .(CHROM, gene_name)]
+meadow.gene.tab[, has.GO := gene_name %in% all_genes]
+fwrite(meadow.gene.tab, "analysis/GO/meadow_candidate_genes.csv")
+
+meadow.set.genes <- if (go.meadow.set == "stacks") meadow.gene.tab[in.stack == TRUE, gene_name] else
+  meadow.gene.tab$gene_name
+stack.genes <- meadow.gene.tab[in.stack.not.chr7 == TRUE, gene_name]
+
+cat(nrow(meadow.gene.tab), "genes overlap a candidate window;", sum(meadow.gene.tab$has.GO),
+    "have a GO annotation;", sum(meadow.gene.tab$in.stack), "are in a stack;",
+    length(stack.genes), "are in a stack outside the chr 7 block\n")
 ```
 
-## Enrichment per model
+### Enrichment
 
-`run.go()` repeats the union analysis for any set of candidate genes: one topGO run per
-ontology, the same significance filter, and the same gene-by-term output table. An ontology
-that cannot be tested (for example, no candidate gene annotated in it) is skipped with a
-message instead of stopping the knit.
+`run.go()` runs one topGO test per ontology for a set of candidate genes and returns the
+gene-by-term table. An ontology that cannot be tested (for example, no candidate gene annotated
+in it) is skipped with a message instead of stopping the knit. It was checked against the
+earlier union analysis of the calls with no strand filter and gave the same terms.
 
 ```{r}
 go.ontologies <- c(BP = "Biological Processes", CC = "Cellular Components",
@@ -2669,102 +2544,88 @@ run.go <- function(cand, label) {
   if (is.null(res) || nrow(res) == 0) return(NULL)
   res$prop.sig.genes <- res$Significant / res$Annotated
   res <- unique(res)
-  res$model <- rep(label, nrow(res))
+  res$set <- rep(label, nrow(res))
   res
 }
 ```
 
 ```{r}
-go.model.res <- lapply(names(go.models), function(m) run.go(go.model.genes[[m]], m))
-names(go.model.res) <- names(go.models)
+go.sets <- list("LFMM2 and OutFLANK outliers"     = cand_genes,
+                "Meadow plot candidates"          = meadow.set.genes,
+                "Formal outliers + meadow stacks" = union(cand_genes, stack.genes))
 
-go.model.all <- do.call(rbind, go.model.res)
-if (!is.null(go.model.all))
-  write.csv(go.model.all, "analysis/GO/ROD_LFMM2_per_model_GO_en_sig_gene.csv", row.names = FALSE)
-```
+go.res <- lapply(names(go.sets), function(s) run.go(go.sets[[s]], s))
+names(go.res) <- names(go.sets)
+free.mem("go.gene.bed", "mg")
 
-Check that the helper agrees with the union analysis when it is given the union's own genes.
-This prints `TRUE` or `FALSE`; it does not stop the knit.
+go.all <- do.call(rbind, go.res)
+if (!is.null(go.all))
+  write.csv(go.all, "analysis/GO/ROD_GO_two_sets_en_sig_gene.csv", row.names = FALSE)
 
-```{r}
-go.check <- run.go(cand_genes, "Union")
-cat("run.go() reproduces the union result:",
-    setequal(unique(go.check$GeneOntologyIDs), unique(merged_out_genes$GeneOntologyIDs)), "\n")
-```
-
-## Compare the models
-
-```{r}
 go.count <- function(r, what, ont = NULL) {
   if (is.null(r)) return(0L)
   if (!is.null(ont)) r <- r[r$ontology == go.ontologies[[ont]], ]
   length(unique(r[[what]]))
 }
-
-go.model.summary <- data.frame(
-  model          = names(go.models),
-  snps           = as.integer(go.model.snps),
-  genes          = sapply(go.model.genes, length),
-  genes.with.GO  = sapply(go.model.genes, function(g) sum(g %in% all_genes)),
-  terms          = sapply(go.model.res, go.count, what = "GeneOntologyIDs"),
-  BP             = sapply(go.model.res, go.count, what = "GeneOntologyIDs", ont = "BP"),
-  CC             = sapply(go.model.res, go.count, what = "GeneOntologyIDs", ont = "CC"),
-  MF             = sapply(go.model.res, go.count, what = "GeneOntologyIDs", ont = "MF"),
-  genes.in.terms = sapply(go.model.res, go.count, what = "gene_name"),
+go.set.summary <- data.frame(
+  set            = names(go.sets),
+  genes          = sapply(go.sets, function(g) length(unique(g))),
+  genes.with.GO  = sapply(go.sets, function(g) sum(unique(g) %in% all_genes)),
+  terms          = sapply(go.res, go.count, what = "GeneOntologyIDs"),
+  BP             = sapply(go.res, go.count, what = "GeneOntologyIDs", ont = "BP"),
+  CC             = sapply(go.res, go.count, what = "GeneOntologyIDs", ont = "CC"),
+  MF             = sapply(go.res, go.count, what = "GeneOntologyIDs", ont = "MF"),
+  genes.in.terms = sapply(go.res, go.count, what = "gene_name"),
   row.names      = NULL
 )
-write.csv(go.model.summary, "analysis/GO/LFMM2_per_model_GO_summary.csv", row.names = FALSE)
-go.model.summary
+write.csv(go.set.summary, "analysis/GO/GO_two_sets_summary.csv", row.names = FALSE)
+go.set.summary
+
+# terms enriched in both of the first two sets (the third set is built from them, so it is left out)
+shared.terms <- Reduce(intersect, lapply(go.res[1:2], function(r)
+  if (is.null(r)) character(0) else unique(r$GeneOntologyIDs)))
+cat("Enriched terms shared by the formal outliers and the meadow candidates:", length(shared.terms), "\n")
+shared.terms
+
+# the genes of the combined set and the enriched terms each one carries
+if (!is.null(go.res[[3]]))
+  unique(as.data.table(go.res[[3]])[, .(gene_name, ontology, Term, Fisher)])[order(Fisher)]
 ```
 
-```{r}
-go.terms <- lapply(go.model.res, function(r)
-  if (is.null(r)) character(0) else unique(r$GeneOntologyIDs))
-single.terms <- union(go.terms$CADO, go.terms$Disease)
-single.genes <- union(go.model.genes$CADO, go.model.genes$Disease)
+## Figure 4 — GO enrichment: formal outliers, meadow plot candidates, and the two combined
 
-cat("Single-stressor models (CADO + Disease):", length(single.genes), "genes,",
-    length(single.terms), "enriched terms\n")
-cat("Combined model:", length(go.model.genes$Combined), "genes,",
-    length(go.terms$Combined), "enriched terms\n")
-cat("Genes shared between the Combined and single-stressor models:",
-    length(intersect(go.model.genes$Combined, single.genes)), "\n")
-cat("Enriched terms shared between the Combined and single-stressor models:",
-    length(intersect(go.terms$Combined, single.terms)), "\n")
-intersect(go.terms$Combined, single.terms)
-```
-
-## Figure 4 — GO enrichment per LFMM2 model
-
-Same layout as the union plot, with one facet row per ontology and model.
+One panel per gene set. The y-axis is -log~10~ of the Fisher p-value, so the dashed line marks
+p = 0.01 and the solid line p = 0.001. The axis has no upper limit, so no term is dropped.
 
 ```{r}
-if (!is.null(go.model.all)) {
-  go.model.all$model <- factor(go.model.all$model, levels = names(go.models))
-
-  GO_model_plot <- ggplot(go.model.all, aes(x = Term, y = -log10(Fisher), size = prop.sig.genes, fill = -log10(Fisher))) +
+go.panel <- function(d, title) {
+  ggplot(d, aes(x = Term, y = -log10(Fisher), size = prop.sig.genes, fill = -log10(Fisher))) +
     expand_limits(y = c(1, 3)) +
     geom_hline(yintercept = -log10(0.01), linetype = "longdash", colour = "black", linewidth = .6) +
     geom_hline(yintercept = -log10(0.001), linetype = "solid", colour = "black", linewidth = .6) +
     geom_point(shape = 21) +
-    scale_size(range = c(2, 12)) +
-    scale_fill_continuous(low = "#1AD3D1FF", high = "#4686FBFF") +
+    scale_size(range = c(2, 9), name = "Share of the\nterm's genes") +
+    scale_fill_continuous(low = "#1AD3D1FF", high = "#4686FBFF", guide = "none") +
     xlab('') +
     ylab('Enrichment score (-log10 p)') +
+    ggtitle(title) +
     theme_bw() +
-    facet_grid(vars(ontology, model), scales = "free", space = "free_y") +
+    facet_grid(vars(ontology), scales = "free", space = "free_y") +
     coord_flip() +
-    theme(strip.text.y = element_text(angle = 0, size = 8))
-
-  png(filename = "figures/Figure4.png",
-      type = "cairo",
-      width = 3000,
-      height = 2500,
-      res = 200,
-      bg = "transparent")
-  print(GO_model_plot)
-  dev.off()
+    theme(strip.text.y = element_text(angle = 0, size = 8),
+          plot.title = element_text(face = "bold", size = 11))
 }
+
+go.have <- names(go.res)[!sapply(go.res, is.null)]
+if (length(go.have)) {
+  go.plots  <- lapply(go.have, function(s) go.panel(go.res[[s]], s))
+  n.terms   <- max(sapply(go.have, function(s) length(unique(go.res[[s]]$Term))))
+  GO_plot   <- wrap_plots(go.plots, nrow = 1) + plot_annotation(tag_levels = "A")
+
+  open.png("figures/Figure4.png", width = 7.5 * length(go.have), height = max(5, 0.17 * n.terms + 2), res = 200)
+  print(GO_plot)
+  invisible(dev.off())
+} else cat("No enriched terms in either set\n")
 ```
 
 # Strand filter: run order and checks
