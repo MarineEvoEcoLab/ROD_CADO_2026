@@ -1132,6 +1132,11 @@ section again from *LFMM p-values*.
 `flank` and `binsize` require re-running the bash chunk. Everything else is R-side only.
 
 ```{r}
+fig2.layout   <- "merged"     # "merged" = Figure 2 is the Manhattan (A) over the meadow plots (B),
+                              #   written in the meadow section; the focal-region figure is kept as
+                              #   figures/Figure2_focal_regions.png
+                              # "focal"  = the earlier layout: Figure 2 Manhattan + focal panels,
+                              #   Figure 3 the meadow plots
 lfmm.var      <- "Combined"   # "Combined" | "CADO" | "Disease" — variable shown in panel A
 focal.by      <- if (file.exists("analysis/figure2/focal_loci.csv")) "file" else "outliers"
                               # "outliers" = every LFMM2 and OutFLANK outlier | "pvalue" = top LFMM hits |
@@ -1673,13 +1678,22 @@ if (preview) fig2
 fig.w <- max(7.5, 1.55 * nrow(focal))
 fig.h <- 8
 
-open.png("figures/Figure2.png", width = fig.w, height = fig.h, res = 300)
+# merged layout: this figure becomes a working file, and the Manhattan stays in memory for the
+# meadow section, which writes figures/Figure2.png
+fig2.file <- if (fig2.layout == "merged") "figures/Figure2_focal_regions.png" else "figures/Figure2.png"
+open.png(fig2.file, width = fig.w, height = fig.h, res = 300)
 print(fig2)
 null <- dev.off()
-free.mem("fig2", "fig2.man", "fig2.ins", "man.plot", "top.rows", "fig2.ins.df")
+free.mem("fig2", "fig2.ins", "top.rows", "fig2.ins.df")
+if (fig2.layout != "merged") free.mem("fig2.man", "man.plot")
 ```
 
-# Figure 3 — Meadow plots: pairwise F~ST~ by H~o~ ratio
+# Figure 2B (was Figure 3) — Meadow plots: pairwise F~ST~ by H~o~ ratio
+
+With `fig2.layout <- "merged"` (set in the Figure 2 settings) the plot chunk below writes
+`figures/Figure2.png`: panel A is the LFMM2 Manhattan built in the Figure 2 section, panel B is
+the meadow plots. Run the Figure 2 section first so the Manhattan is in memory. With
+`fig2.layout <- "focal"` the meadow plots are written alone to `figures/Figure3.png`, as before.
 
 Genome-wide companion to Figure 2's focal regions, after Duffin et al. (2026, *Evolution*, in press; doi:10.1093/evolut/qpag146;
 tutorial at https://paigeduffin.github.io/meadow_plot_tutorial/). For each treatment versus
@@ -1889,9 +1903,23 @@ meadow.plot <- ggplot(meadow, aes(MID, FST, colour = RATIO.plot)) +
         legend.title = ggtext::element_markdown(size = 9, vjust = 0.8),
         panel.background = element_rect(fill = NA, colour = "grey85", linewidth = 0.3))
 
-open.png("figures/Figure3.png", width = 10, height = 6, res = 300)
-print(meadow.plot)
-invisible(dev.off())
+if (fig2.layout == "merged" && exists("fig2.man")) {
+  # A the LFMM2 Manhattan, B the meadow plots. Both x-axes run chr 1 to 10 in proportion to
+  # length, so a locus sits at nearly the same place in A and B (off by the facet gaps).
+  fig2.merged <- fig2.man / meadow.plot + plot_layout(heights = c(1, 2.6)) +
+    plot_annotation(tag_levels = "A") &
+    theme(plot.tag = element_text(face = "bold", size = 12))
+  open.png("figures/Figure2.png", width = 10, height = 8.5, res = 300)
+  print(fig2.merged)
+  invisible(dev.off())
+  free.mem("fig2.merged", "fig2.man", "man.plot")
+} else {
+  if (fig2.layout == "merged")
+    cat("fig2.man is not in memory: run the Figure 2 section first. Writing the meadow plots alone.\n")
+  open.png("figures/Figure3.png", width = 10, height = 6, res = 300)
+  print(meadow.plot)
+  invisible(dev.off())
+}
 ```
 
 ## Check: shared candidate windows against a different reference
@@ -2592,7 +2620,12 @@ if (!is.null(go.res[[3]]))
   unique(as.data.table(go.res[[3]])[, .(gene_name, ontology, Term, Fisher)])[order(Fisher)]
 ```
 
-## Figure 4 — GO enrichment: formal outliers, meadow plot candidates, and the two combined
+## Figure 4 — GO enrichment: formal outliers plus meadow stacks
+
+The figure shows the sets named in `go.fig.sets`, one panel each. By default that is the
+combined set only. The other two sets are still run and written to the tables above; add their
+names to `go.fig.sets` to draw them. The number beside each point is how many candidate genes
+carry the term: most terms rest on one gene.
 
 One panel per gene set. The y-axis is -log~10~ of the Fisher p-value, so the dashed line marks
 p = 0.01 and the solid line p = 0.001. The axis has no upper limit, so no term is dropped.
@@ -2604,6 +2637,8 @@ go.panel <- function(d, title) {
     geom_hline(yintercept = -log10(0.01), linetype = "longdash", colour = "black", linewidth = .6) +
     geom_hline(yintercept = -log10(0.001), linetype = "solid", colour = "black", linewidth = .6) +
     geom_point(shape = 21) +
+    geom_text(aes(label = Significant), size = 2.3, hjust = 0, nudge_y = 0.12, colour = "grey30",
+              check_overlap = TRUE, show.legend = FALSE) +
     scale_size(range = c(1.5, 8), limits = c(0, 1), name = "Share of the term's genes") +
     scale_fill_continuous(low = "#1AD3D1FF", high = "#4686FBFF", guide = "none") +
     scale_x_discrete(labels = function(x) str_wrap(x, 38)) +      # long term names took the whole panel
@@ -2618,18 +2653,21 @@ go.panel <- function(d, title) {
           plot.title = element_text(face = "bold", size = 11))
 }
 
-go.have <- names(go.res)[!sapply(go.res, is.null)]
+go.fig.sets <- "Formal outliers + meadow stacks"      # which sets to draw; any of names(go.sets)
+go.have <- intersect(go.fig.sets, names(go.res)[!sapply(go.res, is.null)])
 if (length(go.have)) {
   go.plots  <- lapply(go.have, function(s) go.panel(go.res[[s]], s))
   n.terms   <- max(sapply(go.have, function(s) length(unique(go.res[[s]]$Term))))
   # one size legend for all panels, on the same 0 to 1 scale, under the figure
-  GO_plot   <- wrap_plots(go.plots, nrow = 1) + plot_layout(guides = "collect") +
-    plot_annotation(tag_levels = "A") & theme(legend.position = "bottom")
+  GO_plot   <- wrap_plots(go.plots, nrow = 1) + plot_layout(guides = "collect") &
+    theme(legend.position = "bottom")
+  if (length(go.have) > 1) GO_plot <- GO_plot + plot_annotation(tag_levels = "A")
 
-  open.png("figures/Figure4.png", width = 5.5 * length(go.have), height = max(5, 0.2 * n.terms + 2.5), res = 300)
+  open.png("figures/Figure4.png", width = if (length(go.have) > 1) 5.5 * length(go.have) else 6.5,
+           height = max(5, 0.27 * n.terms + 2.5), res = 300)
   print(GO_plot)
   invisible(dev.off())
-} else cat("No enriched terms in either set\n")
+} else cat("No enriched terms in the sets chosen for the figure\n")
 ```
 
 # Strand filter: run order and checks
