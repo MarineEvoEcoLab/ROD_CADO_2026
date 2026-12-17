@@ -1936,12 +1936,13 @@ if (fig2.layout == "merged" && exists("man.plot")) {
   foc[, lfmm := mapply(function(ch, po) any(as.character(hits$CHR) == ch & abs(hits$POS - po) <= min.sep / 1e6),
                        as.character(CHR), POS)]
   of.only <- as.character(foc[lfmm == FALSE, region])
+  # kept no wider than panel B's comparison names: a wider key widens the whole right-hand
+  # column and pushes those names away from their panels
   a.key <- paste0(
-    "**LFMM2**, ", c(Combined = "combined", CADO = "CADO", Disease = "disease")[[lfmm.var]], " model<br>",
-    "<span style='color:", man.hit, "'>&#9650;</span> outlier SNP, q &lt; 0.1<br>",
-    "- - - q = 0.1<br>",
-    as.character(foc$region[1]), " to ", as.character(foc$region[nrow(foc)]), ": outlier loci",
-    if (length(of.only)) paste0("<br>(", paste(of.only, collapse = ", "), ": OutFLANK only)") else "")
+    "**LFMM2**, ", c(Combined = "combined", CADO = "CADO", Disease = "disease")[[lfmm.var]], "<br>",
+    "<span style='color:", man.hit, "'>&#9650;</span> q &lt; 0.1<br>",
+    "- - - q = 0.1",
+    if (length(of.only)) paste0("<br>", paste(of.only, collapse = ", "), ": OutFLANK only") else "")
   man.a[, KEY := a.key]; hits[, KEY := a.key]; foc[, KEY := a.key]
   x.rngA <- copy(x.rng)[, KEY := a.key]
 
@@ -1961,7 +1962,7 @@ if (fig2.layout == "merged" && exists("man.plot")) {
     scale_y_continuous(expand = c(0, 0), limits = c(lfmm.ymin, lfmm.ymax)) +
     labs(x = NULL, y = "-log<sub>10</sub>(*p*)") +
     theme(panel.spacing.x = unit(0.5, "mm"), strip.text.x = element_blank(),
-          strip.text.y = ggtext::element_markdown(angle = 0, hjust = 0, lineheight = 1.25),
+          strip.text.y = ggtext::element_markdown(angle = 0, hjust = 0, size = 8, lineheight = 1.25),
           strip.background = element_blank(), axis.title.y = ggtext::element_markdown(),
           panel.background = element_rect(fill = NA, colour = "grey85", linewidth = 0.3))
 
