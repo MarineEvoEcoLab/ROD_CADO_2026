@@ -1830,6 +1830,8 @@ meadow.min.snps   <- 10        # drop windows with fewer variant sites before an
 meadow.mark.tests <- FALSE     # TRUE rings windows that hold an LFMM2 / OutFLANK outlier. Off: a ring is
                                # lost wherever its window is filtered out of a comparison, so the rings
                                # that remain look treatment-specific; panel A marks the loci instead
+meadow.lab.chr    <- 9         # chromosome whose panel carries each row's name, at the top, in place of
+                               # the names at the right of the figure; NA = names at the right
 meadow.bg         <- "grey"    # windows that are not candidates: "grey" = one neutral grey, so only
                                # candidates carry colour | "ratio" = coloured by the ratio (tutorial)
 meadow.win        <- 5000      # bp; must match W in the 5 kb bash chunk (10000 = original grid, see Archive.Rmd)
@@ -1923,7 +1925,21 @@ leg.title <- c(HO  = "log<sub>2</sub> H<sub>o</sub> ratio (treatment / control)"
                PI  = "log<sub>2</sub> &pi; ratio (treatment / control)",
                FIS = "&Delta;F<sub>IS</sub> (treatment - control)")[[meadow.color]]
 
+# so redraw.fig2(quick = TRUE) works before the Settings chunk has been rerun
+if (!exists("meadow.lab.chr")) meadow.lab.chr <- 9
+if (!exists("meadow.bg"))      meadow.bg      <- "grey"
+
+# row names drawn inside one chromosome's panel (meadow.lab.chr), centred at the top
+if (!is.na(meadow.lab.chr))
+  meadow.lab <- unique(meadow[, .(COMP)])[
+    , `:=`(CHR = factor(meadow.lab.chr, levels = levels(meadow$CHR)),
+           X   = mean(range(meadow[CHR == meadow.lab.chr, MID])),
+           Y   = max(meadow$FST))]
+
 meadow.plot <- ggplot(meadow, aes(MID, FST, colour = RATIO.plot)) +
+  { if (!is.na(meadow.lab.chr))
+      geom_text(data = meadow.lab, aes(X, Y, label = COMP), inherit.aes = FALSE,
+                size = 2.8, vjust = 1, colour = "grey15") } +
   { if (meadow.bg == "ratio") geom_point(data = meadow[CAND == FALSE], size = 0.35, alpha = 0.35)
     else geom_point(data = meadow[CAND == FALSE], size = 0.35, alpha = 0.5, colour = "grey72") } +
   geom_point(data = meadow[CAND == TRUE & INF == FALSE], size = 1.6) +
@@ -1947,7 +1963,7 @@ meadow.plot <- ggplot(meadow, aes(MID, FST, colour = RATIO.plot)) +
         legend.margin = margin(0, 0, 0, 0), legend.box.spacing = unit(2, "mm"),
         panel.spacing.x = unit(0.5, "mm"), panel.spacing.y = unit(3, "mm"),
         strip.placement = "outside", strip.background = element_blank(),
-        strip.text.y = element_text(angle = 0, hjust = 0),
+        strip.text.y = if (is.na(meadow.lab.chr)) element_text(angle = 0, hjust = 0) else element_blank(),
         axis.title.y = ggtext::element_markdown(),
         legend.title = ggtext::element_markdown(size = 9, vjust = 0.8),
         panel.background = element_rect(fill = NA, colour = "grey85", linewidth = 0.3))
@@ -1974,24 +1990,15 @@ if (fig2.layout == "merged" && file.exists(a.cache)) {
   foc   <- data.table(CHR = factor(chr.map[pa$focal$CHROM], levels = lv), POS = pa$focal$POS / 1e6,
                       region = pa$focal$region)
 
-  # title and key for panel A, set on the right where panel B has its comparison names.
-  # A labelled locus with no LFMM2 outlier within min.sep of it is an OutFLANK-only locus.
-  hits <- man.a[Q < 0.1]
-  foc[, lfmm := mapply(function(ch, po) any(as.character(hits$CHR) == ch & abs(hits$POS - po) <= min.sep / 1e6),
-                       as.character(CHR), POS)]
-  of.only <- as.character(foc[lfmm == FALSE, region])
-  # kept no wider than panel B's comparison names: a wider key widens the whole right-hand
-  # column and pushes those names away from their panels
-  a.key <- paste0(
-    "**LFMM2**, ", c(Combined = "combined", CADO = "CADO", Disease = "disease")[[lfmm.var]], "<br>",
-    "<span style='color:", man.hit, "'>&#9650;</span> q &lt; 0.1<br>",
-    "- - - q = 0.1",
-    if (length(of.only)) paste0("<br>", paste(of.only, collapse = ", "), ": OutFLANK only") else "")
-  man.a[, KEY := a.key]; hits[, KEY := a.key]; foc[, KEY := a.key]
-  x.rngA <- copy(x.rng)[, KEY := a.key]
+  hits  <- man.a[Q < 0.1]
+  # panel A's name, placed like panel B's row names. The rest (triangles, dashed line, which
+  # locus is OutFLANK only) goes in the figure legend.
+  a.chr <- if (is.na(meadow.lab.chr)) 9 else meadow.lab.chr
+  a.lab <- data.table(CHR = factor(a.chr, levels = lv), X = mean(x.rng[CHR == a.chr, X]),
+                      Y = pa$ymax * 0.97, label = paste("LFMM2", lfmm.var))
 
   fig2.a <- ggplot(man.a, aes(POS, LOGP)) +
-    geom_blank(data = x.rngA, aes(x = X), inherit.aes = FALSE) +
+    geom_blank(data = x.rng, aes(x = X), inherit.aes = FALSE) +
     geom_point(aes(colour = odd), size = 0.35, alpha = 0.4, shape = 16) +
     geom_point(data = hits, shape = 17, size = 1.8, colour = man.hit) +
     {if (!is.na(pa$fdr.line)) geom_hline(yintercept = pa$fdr.line, linetype = "dashed",
@@ -2000,13 +2007,14 @@ if (fig2.layout == "merged" && file.exists(a.cache)) {
                  inherit.aes = FALSE, linewidth = 0.4) +
     geom_text(data = foc, aes(x = POS, y = pa$ymax * 0.94, label = region),
               inherit.aes = FALSE, size = 3, fontface = "bold") +
+    geom_text(data = a.lab, aes(X, Y, label = label), inherit.aes = FALSE, size = 2.8, vjust = 1,
+              colour = "grey15") +
     scale_colour_manual(values = c("0" = man.cols[1], "1" = man.cols[2]), guide = "none") +
-    facet_grid(KEY ~ CHR, scales = "free_x", space = "free_x", drop = FALSE) +
+    facet_grid(. ~ CHR, scales = "free_x", space = "free_x", drop = FALSE) +
     scale_x_continuous(breaks = NULL, expand = c(0.01, 0)) +
     scale_y_continuous(expand = c(0, 0), limits = c(pa$ymin, pa$ymax)) +
     labs(x = NULL, y = "-log<sub>10</sub>(*p*)") +
-    theme(panel.spacing.x = unit(0.5, "mm"), strip.text.x = element_blank(),
-          strip.text.y = ggtext::element_markdown(angle = 0, hjust = 0, size = 8, lineheight = 1.25),
+    theme(panel.spacing.x = unit(0.5, "mm"), strip.text = element_blank(),
           strip.background = element_blank(), axis.title.y = ggtext::element_markdown(),
           panel.background = element_rect(fill = NA, colour = "grey85", linewidth = 0.3))
 
@@ -2018,7 +2026,7 @@ if (fig2.layout == "merged" && file.exists(a.cache)) {
   print(fig2.merged)
   invisible(dev.off())
   cat("wrote figures/Figure2.png\n")
-  free.mem("fig2.merged", "fig2.a", "man.a", "hits", "x.rngA", "fig2.man", "man.plot", "pa")
+  free.mem("fig2.merged", "fig2.a", "man.a", "hits", "a.lab", "fig2.man", "man.plot", "pa")
 } else {
   if (fig2.layout == "merged")
     cat("No saved panel A (", a.cache, "): run the Figure 2 section first. Figure2.png NOT rewritten; writing the meadow plots alone.\n")
