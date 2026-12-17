@@ -1,0 +1,6 @@
+REGION,CLASS,CONCON,STRCON,CONROD,STRROD
+chr5,hom,11,14,4,12
+chr5,A,1,2,8,3
+chr5,other,8,4,8,5
+chr8,hom,2,8,11,14
+chr8,other,18,12,9,6
