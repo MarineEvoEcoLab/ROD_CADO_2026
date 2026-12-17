@@ -104,6 +104,7 @@ run.section <- function(from, to = NULL, file = NULL) {
 # Figure 2 from start to finish, or with quick = TRUE only the final drawing step (after one full run)
 redraw.fig2 <- function(quick = FALSE)
   run.section(if (quick) "## Plot" else "# Figure 2 —", "## Check: shared candidate windows")
+redraw.fig3 <- function() run.section("# Figure 3 —", "# Gene Ontology Enrichment")
 ```
 # Mortality Data
 ```{r}
@@ -2472,6 +2473,225 @@ open.png("figures/FigureS3.png", width = 8, height = 8, res = 300)
 print(fig.s.pca)
 invisible(dev.off())
 fig.s.pca
+```
+
+# Figure 3 — Candidate regions on chr 8 and chr 5
+
+A close-up of the two places where the meadow plots (Figure 2B) stack candidate windows outside
+the chr 7 block: chr 8 (two stacks, 60.7 and 62.7 Mb, in CONROD and STRROD) and chr 5 (one stack,
+86.65 to 86.74 Mb, CONROD only). Each row of the figure is one region:
+
+* **left**: mean heterozygosity along the region in 20 kb bins, by haplotype class, with the
+  stacks shaded and the genes under them;
+* **middle**: each animal's heterozygosity in the stack, by treatment;
+* **right**: a PCA of the stack's SNPs, the animals coloured by treatment.
+
+How animals are classed, from the stack's SNPs alone (5% minor allele frequency, under 10%
+missing):
+
+* **homozygous for the common haplotype**: PC1 within `reg.tol` of the PC1 range from the
+  centre of the low-heterozygosity animals. On chr 8 an animal must be in that cluster at both
+  stacks.
+* **heterozygous, haplotype A** (chr 5 only): heterozygosity above `het.high` and in the largest
+  PC2 cluster of the heterozygotes (complete linkage, three clusters).
+* everything else is "other".
+
+Expected counts in the order CONCON, STRCON, CONROD, STRROD (worked out by hand 2026-12-16):
+chr 8 homozygotes 2, 8, 11, 14; chr 5 haplotype A carriers 1, 2, 8, 3. The chunk prints its own
+counts: if they differ, the class rule and the hand analysis disagree, and that needs a look
+before the figure is used.
+
+**Read these counts with the mortality in mind.** Mortality in the challenge was about 13%
+(CONCON), 21% (STRCON), 28% (CONROD) and 65% (STRROD). Deaths alone can raise a haplotype's
+frequency among survivors by at most 1 / (1 - mortality): 1.39 times in CONROD. The differences
+between CONROD and CONCON here are larger than that, so part of each is sampling at n = 20 in
+regions chosen for being extreme.
+
+```{bash, eval=FALSE}
+source activate ROD_CADO
+mkdir -p ./analysis/regions
+cd ./analysis/regions
+BF=../raw.vcf/filtered/TRSdp10g1.FIL
+
+# genotypes as 0/1/2 allele counts, one row per SNP and one column per animal
+[ -s chr8.traw ] || plink2 --bfile $BF --allow-extra-chr --chr NC_035787.1 \
+  --from-bp 60400001 --to-bp 63100000 --export Av --out chr8
+[ -s chr5.traw ] || plink2 --bfile $BF --allow-extra-chr --chr NC_035784.1 \
+  --from-bp 85900001 --to-bp 87300000 --export Av --out chr5
+ls -lh *.traw
+```
+
+```{r}
+# treat.lv and open.png come from the Figure 2 settings chunk
+if (!exists("treat.lv")) treat.lv <- c("CONCON", "STRCON", "CONROD", "STRROD")
+if (!exists("open.png")) stop("run the Figure 2 Settings chunk first: it defines open.png()")
+
+reg.dir <- "analysis/regions"
+reg.bin <- 20000     # bp; heterozygosity bins along each region
+reg.tol <- 0.04      # homozygote cluster: within this share of the PC1 range of its centre
+reg.min <- 20        # bins with fewer SNPs are left out
+
+# het.low: animals below it set the centre of the homozygote cluster. het.high: animals above
+# it are heterozygotes, split by haplotype (NA = no split). show: which stack the middle and
+# right panels draw.
+regions <- list(
+  chr8 = list(title = "Chr 8", from = 60.4e6, to = 63.1e6, het.low = 0.26, het.high = NA, show = 2,
+              stacks = list(c(60695001, 60780000), c(62680001, 62840000))),
+  chr5 = list(title = "Chr 5", from = 85.9e6, to = 87.3e6, het.low = 0.06, het.high = 0.18, show = 1,
+              stacks = list(c(86645001, 86740000))))
+
+# short names for the genes under the stacks (RefSeq products; see the notes by gene.labels)
+reg.gene.lab <- c(LOC111108439 = "plexin-B-like", LOC111109254 = "DLD-like",
+                  LOC111109273 = "DOCK4-like",    LOC111108426 = "DOCK3-like",
+                  LOC111136950 = "exportin-7-like", LOC111136912 = "casein kinase I-like")
+
+cls.lv  <- c("hom", "A", "other")
+cls.lab <- c(hom = "homozygous, common haplotype", A = "heterozygous, haplotype A",
+             other = "other animals")
+cls.col <- c(hom = "#D55E00", A = "#6A3D9A", other = "grey60")
+
+trt.of <- function(id)
+  unname(c(C = "CONCON", CH = "STRCON", R = "CONROD", RH = "STRROD")[sub("[0-9].*$", "", id)])
+
+# heterozygosity and a PCA for one stack
+stack.stats <- function(G, pos, s) {
+  g   <- G[pos >= s[1] & pos <= s[2], , drop = FALSE]
+  het <- colSums(g == 1, na.rm = TRUE) / colSums(!is.na(g))
+  p   <- rowMeans(g, na.rm = TRUE) / 2
+  g   <- g[which(pmin(p, 1 - p) >= 0.05 & rowMeans(is.na(g)) < 0.1), , drop = FALSE]
+  p   <- rowMeans(g, na.rm = TRUE) / 2
+  z   <- (g - 2 * p) / sqrt(2 * p * (1 - p))
+  z[is.na(z)] <- 0                                  # missing genotypes sit at the SNP mean
+  pc  <- prcomp(t(z), center = TRUE, scale. = FALSE)
+  list(het = het, pc1 = pc$x[, 1], pc2 = pc$x[, 2], n = nrow(g),
+       var = 100 * (pc$sdev^2 / sum(pc$sdev^2))[1:2])
+}
+
+reg.genes <- fread("./other_files/sorted.ref3.0.gene.bed", header = FALSE, sep = "\t",
+                   select = c(1, 2, 3, 10), col.names = c("CHROM", "GSTART", "GEND", "ATTR"))
+reg.genes[, GENE := str_match(ATTR, "gene=([^;]+)")[, 2]]
+
+fam.ids <- fread("analysis/raw.vcf/filtered/TRSdp10g1.FIL.fam", header = FALSE)$V2
+
+reg.res <- lapply(names(regions), function(nm) {
+  r   <- regions[[nm]]
+  tw  <- fread(file.path(reg.dir, paste0(nm, ".traw")))
+  pos <- tw$POS
+  G   <- as.matrix(tw[, 7:ncol(tw)])
+  stopifnot(ncol(G) == length(fam.ids), all(endsWith(colnames(G), fam.ids)))
+  trt <- factor(trt.of(fam.ids), levels = treat.lv)
+  stopifnot(!anyNA(trt))
+
+  st  <- lapply(r$stacks, function(s) stack.stats(G, pos, s))
+  hom <- Reduce(`&`, lapply(st, function(x) {
+    ctr <- median(x$pc1[x$het < r$het.low])
+    abs(x$pc1 - ctr) < reg.tol * diff(range(x$pc1))
+  }))
+  cls <- ifelse(hom, "hom", "other")
+  if (!is.na(r$het.high)) {
+    x  <- st[[1]]
+    hz <- which(x$het > r$het.high & !hom)
+    k  <- cutree(hclust(dist(x$pc2[hz]), "complete"), 3)
+    cls[hz[k == as.integer(names(which.max(table(k))))]] <- "A"
+  }
+
+  sh  <- st[[r$show]]
+  animals <- data.table(REGION = nm, IID = fam.ids, TREAT = trt, CLASS = factor(cls, levels = cls.lv),
+                        HET = sh$het, PC1 = sh$pc1, PC2 = sh$pc2)
+
+  # mean heterozygosity per class along the region
+  b    <- floor((pos - 1) / reg.bin) * reg.bin
+  bins <- rbindlist(lapply(split(seq_along(pos), b), function(ix) {
+    if (length(ix) < reg.min) return(NULL)
+    g <- G[ix, , drop = FALSE]
+    h <- tapply(colSums(g == 1, na.rm = TRUE) / colSums(!is.na(g)), cls, mean)
+    data.table(MID = (b[ix[1]] + reg.bin / 2) / 1e6, CLASS = names(h), HET = as.numeric(h))
+  }))
+  bins[, `:=`(REGION = nm, CLASS = factor(CLASS, levels = cls.lv))]
+
+  # genes that overlap a stack, and one line of names per stack
+  chrom  <- tw$CHR[1]
+  stacks <- rbindlist(lapply(r$stacks, function(s) {
+    g <- reg.genes[CHROM == chrom & GEND >= s[1] & GSTART <= s[2]]
+    data.table(S1 = s[1] / 1e6, S2 = s[2] / 1e6,
+               NAMES = paste(na.omit(reg.gene.lab[g$GENE]), collapse = ", "))
+  }))
+  genes <- unique(rbindlist(lapply(r$stacks, function(s)
+    reg.genes[CHROM == chrom & GEND >= s[1] & GSTART <= s[2],
+              .(G1 = GSTART / 1e6, G2 = GEND / 1e6, GENE)])))
+
+  cat(sprintf("%s: %d SNPs; stack SNPs in the PCA %s; PC1 %.0f%%, PC2 %.0f%% (stack shown)\n",
+              r$title, length(pos), paste(sapply(st, `[[`, "n"), collapse = " and "),
+              sh$var[1], sh$var[2]))
+  list(animals = animals, bins = bins, stacks = stacks, genes = genes, var = sh$var)
+})
+names(reg.res) <- names(regions)
+
+reg.animals <- rbindlist(lapply(reg.res, `[[`, "animals"))
+reg.counts  <- dcast(reg.animals[, .N, by = .(REGION, CLASS, TREAT)], REGION + CLASS ~ TREAT,
+                     value.var = "N", fill = 0)
+print(reg.counts)
+fwrite(reg.animals, file.path(reg.dir, "region_animals.csv"))
+fwrite(reg.counts,  file.path(reg.dir, "region_class_counts.csv"))
+```
+
+```{r}
+reg.panels <- function(nm) {
+  r <- regions[[nm]]; x <- reg.res[[nm]]
+  focal.cls <- if (is.na(r$het.high)) "hom" else "A"      # the class whose counts are printed
+  # the same three classes in every panel, so the figure gets one class legend
+  cls.scale <- scale_colour_manual(values = cls.col, labels = cls.lab, limits = cls.lv, name = NULL)
+
+  along <- ggplot(x$bins, aes(MID, HET, colour = CLASS)) +
+    geom_rect(data = x$stacks, aes(xmin = S1, xmax = S2, ymin = -Inf, ymax = Inf),
+              inherit.aes = FALSE, fill = "grey88") +
+    geom_line(linewidth = 0.5, show.legend = FALSE) +
+    geom_segment(data = x$genes, aes(x = G1, xend = G2, y = -0.03, yend = -0.03),
+                 inherit.aes = FALSE, linewidth = 1.6, colour = "black") +
+    geom_text(data = x$stacks, aes(x = (S1 + S2) / 2, y = -0.075, label = NAMES),
+              inherit.aes = FALSE, size = 2.3, vjust = 1) +
+    cls.scale +
+    scale_x_continuous(limits = c(r$from, r$to) / 1e6, expand = c(0.01, 0)) +
+    scale_y_continuous(limits = c(-0.14, NA)) +
+    labs(x = sprintf("Position on %s (Mb)", tolower(r$title)),
+         y = sprintf("Mean *H*<sub>o</sub> per %g kb", reg.bin / 1000), title = r$title) +
+    theme(axis.title.y = ggtext::element_markdown())
+
+  top <- max(x$animals$HET) * 1.12
+  cnt <- x$animals[, .(N = sum(CLASS == focal.cls)), by = TREAT]
+  per <- ggplot(x$animals, aes(TREAT, HET, colour = CLASS)) +
+    geom_point(position = position_jitter(width = 0.2, height = 0, seed = 1), size = 1.3) +
+    geom_text(data = cnt, aes(TREAT, top, label = N), inherit.aes = FALSE, size = 3,
+              colour = cls.col[[focal.cls]]) +
+    cls.scale +
+    labs(x = NULL, y = "*H*<sub>o</sub> in the stack",
+         title = sprintf("%s to %s Mb", format(r$stacks[[r$show]][1] / 1e6, nsmall = 2, digits = 4),
+                         format(r$stacks[[r$show]][2] / 1e6, nsmall = 2, digits = 4))) +
+    theme(axis.title.y = ggtext::element_markdown(),
+          axis.text.x = element_text(size = 7))
+
+  pca <- ggplot(x$animals, aes(PC1, PC2, fill = TREAT)) +
+    geom_point(aes(colour = CLASS == focal.cls), shape = 21, size = 1.8,
+               stroke = ifelse(x$animals$CLASS == focal.cls, 0.8, 0.2)) +
+    scale_fill_manual(values = setNames(col_pal, treat.lv), name = NULL) +
+    scale_colour_manual(values = c(`TRUE` = "black", `FALSE` = "grey70"), guide = "none") +
+    labs(x = sprintf("PC1 (%.0f%%)", x$var[1]), y = sprintf("PC2 (%.0f%%)", x$var[2]),
+         title = "PCA of the stack")
+
+  list(along, per, pca)
+}
+
+fig3 <- wrap_plots(unlist(lapply(names(regions), reg.panels), recursive = FALSE),
+                   ncol = 3, widths = c(1.5, 1, 1), guides = "collect") +
+  plot_annotation(tag_levels = "A") &
+  theme(legend.position = "bottom", plot.tag = element_text(face = "bold", size = 12),
+        plot.title = element_text(size = 9))
+
+open.png("figures/Figure3.png", width = 10, height = 6.5, res = 300)
+print(fig3)
+invisible(dev.off())
+cat("wrote figures/Figure3.png\n")
+free.mem("fig3", "reg.genes")
 ```
 
 # Gene Ontology Enrichment Analysis — formal outliers and meadow plot candidates
