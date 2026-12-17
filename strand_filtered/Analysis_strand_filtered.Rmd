@@ -68,6 +68,42 @@ free.mem <- function(...) {
   rm(list = x[x %in% ls(envir = env)], envir = env)
   invisible(gc())
 }
+
+# Run every R chunk between two headings from the console, in order, in the workspace: one
+# command instead of one click per chunk. Headings are matched by how the line starts. Bash
+# chunks and chunks marked eval=FALSE are skipped, as they are when knitting by hand.
+#   run.section("# Figure 2 —", "## Check: shared candidate windows")
+run.section <- function(from, to = NULL, file = NULL) {
+  if (is.null(file))
+    file <- Filter(file.exists, c("Analysis_strand_filtered.Rmd",
+                                  "strand_filtered/Analysis_strand_filtered.Rmd"))[1]
+  if (is.na(file)) stop("cannot find Analysis_strand_filtered.Rmd from ", getwd())
+  x <- readLines(file, warn = FALSE)
+  a <- which(startsWith(x, from))[1]
+  if (is.na(a)) stop("no line starts with: ", from)
+  b <- length(x)
+  if (!is.null(to)) {
+    hit <- which(startsWith(x, to)); hit <- hit[hit > a]
+    if (!length(hit)) stop("no line after '", from, "' starts with: ", to)
+    b <- hit[1] - 1
+  }
+  owd <- setwd(dirname(normalizePath(file))); on.exit(setwd(owd))   # chunks use relative paths
+  fence <- strrep("`", 3)
+  open  <- which(grepl(paste0("^", fence, "\\{r[ ,}]"), x) & seq_along(x) >= a & seq_along(x) <= b)
+  open  <- open[!grepl("eval *= *FALSE", x[open])]
+  close <- which(x == fence)
+  for (k in seq_along(open)) {
+    end <- close[close > open[k]][1]
+    t0  <- Sys.time()
+    eval(parse(text = x[(open[k] + 1):(end - 1)]), envir = globalenv())
+    cat(sprintf("chunk %d of %d (line %d): %.0f s\n", k, length(open), open[k],
+                as.numeric(difftime(Sys.time(), t0, units = "secs"))))
+  }
+  invisible(TRUE)
+}
+# Figure 2 from start to finish, or with quick = TRUE only the final drawing step (after one full run)
+redraw.fig2 <- function(quick = FALSE)
+  run.section(if (quick) "## Plot" else "# Figure 2 —", "## Check: shared candidate windows")
 ```
 # Mortality Data
 ```{r}
@@ -1916,19 +1952,27 @@ meadow.plot <- ggplot(meadow, aes(MID, FST, colour = RATIO.plot)) +
         legend.title = ggtext::element_markdown(size = 9, vjust = 0.8),
         panel.background = element_rect(fill = NA, colour = "grey85", linewidth = 0.3))
 
-if (fig2.layout == "merged" && exists("man.plot")) {
+# Panel A's data are saved whenever the Figure 2 section has just been run, and read back
+# otherwise, so this chunk can redraw Figure 2 alone.
+a.cache <- "analysis/figure2/fig2_panelA.rds"
+if (fig2.layout == "merged" && exists("man.plot"))
+  saveRDS(list(man = man.plot[, .(CHR, POS, LOGP, Q)],
+               focal = as.data.frame(focal)[, c("CHROM", "POS", "region")],
+               fdr.line = fdr.line, ymin = lfmm.ymin, ymax = lfmm.ymax), a.cache)
+if (fig2.layout == "merged" && file.exists(a.cache)) {
+  pa <- readRDS(a.cache)
   # Panel A is redrawn here with one facet per chromosome and base pairs on x, the grid the
   # meadow plots use, so a locus sits at the same place in A and B. (fig2.man, in the
   # focal-region figure, spaces SNPs by rank, so its chromosomes have other widths.)
   lv    <- levels(meadow$CHR)
   # positions in Mb, as MID is in the meadow table
-  man.a <- man.plot[, .(CHR = factor(CHR, levels = lv), POS = POS / 1e6, LOGP, Q,
+  man.a <- pa$man[, .(CHR = factor(CHR, levels = lv), POS = POS / 1e6, LOGP, Q,
                         odd = factor(CHR %% 2))]
   # the same x-range per chromosome in A and B, so the facets get the same widths
   x.rng <- rbind(man.a[, .(X = range(POS)), by = CHR], meadow[, .(X = range(MID)), by = CHR])
   x.rng <- x.rng[, .(X = range(X)), by = CHR]
-  foc   <- data.table(CHR = factor(chr.map[focal$CHROM], levels = lv), POS = focal$POS / 1e6,
-                      region = focal$region)
+  foc   <- data.table(CHR = factor(chr.map[pa$focal$CHROM], levels = lv), POS = pa$focal$POS / 1e6,
+                      region = pa$focal$region)
 
   # title and key for panel A, set on the right where panel B has its comparison names.
   # A labelled locus with no LFMM2 outlier within min.sep of it is an OutFLANK-only locus.
@@ -1950,16 +1994,16 @@ if (fig2.layout == "merged" && exists("man.plot")) {
     geom_blank(data = x.rngA, aes(x = X), inherit.aes = FALSE) +
     geom_point(aes(colour = odd), size = 0.35, alpha = 0.4, shape = 16) +
     geom_point(data = hits, shape = 17, size = 1.8, colour = man.hit) +
-    {if (!is.na(fdr.line)) geom_hline(yintercept = fdr.line, linetype = "dashed",
+    {if (!is.na(pa$fdr.line)) geom_hline(yintercept = pa$fdr.line, linetype = "dashed",
                                       linewidth = 0.3, colour = "grey40")} +
-    geom_segment(data = foc, aes(x = POS, xend = POS, y = lfmm.ymax * 0.80, yend = lfmm.ymax * 0.88),
+    geom_segment(data = foc, aes(x = POS, xend = POS, y = pa$ymax * 0.80, yend = pa$ymax * 0.88),
                  inherit.aes = FALSE, linewidth = 0.4) +
-    geom_text(data = foc, aes(x = POS, y = lfmm.ymax * 0.94, label = region),
+    geom_text(data = foc, aes(x = POS, y = pa$ymax * 0.94, label = region),
               inherit.aes = FALSE, size = 3, fontface = "bold") +
     scale_colour_manual(values = c("0" = man.cols[1], "1" = man.cols[2]), guide = "none") +
     facet_grid(KEY ~ CHR, scales = "free_x", space = "free_x", drop = FALSE) +
     scale_x_continuous(breaks = NULL, expand = c(0.01, 0)) +
-    scale_y_continuous(expand = c(0, 0), limits = c(lfmm.ymin, lfmm.ymax)) +
+    scale_y_continuous(expand = c(0, 0), limits = c(pa$ymin, pa$ymax)) +
     labs(x = NULL, y = "-log<sub>10</sub>(*p*)") +
     theme(panel.spacing.x = unit(0.5, "mm"), strip.text.x = element_blank(),
           strip.text.y = ggtext::element_markdown(angle = 0, hjust = 0, size = 8, lineheight = 1.25),
@@ -1973,10 +2017,11 @@ if (fig2.layout == "merged" && exists("man.plot")) {
   open.png("figures/Figure2.png", width = 10, height = 8.5, res = 300)
   print(fig2.merged)
   invisible(dev.off())
-  free.mem("fig2.merged", "fig2.a", "man.a", "hits", "x.rngA", "fig2.man", "man.plot")
+  cat("wrote figures/Figure2.png\n")
+  free.mem("fig2.merged", "fig2.a", "man.a", "hits", "x.rngA", "fig2.man", "man.plot", "pa")
 } else {
   if (fig2.layout == "merged")
-    cat("man.plot is not in memory: run the Figure 2 section first. Writing the meadow plots alone.\n")
+    cat("No saved panel A (", a.cache, "): run the Figure 2 section first. Figure2.png NOT rewritten; writing the meadow plots alone.\n")
   open.png("figures/Figure3.png", width = 10, height = 6, res = 300)
   print(meadow.plot)
   invisible(dev.off())
