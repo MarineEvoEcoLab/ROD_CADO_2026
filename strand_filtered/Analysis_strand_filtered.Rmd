@@ -1921,9 +1921,9 @@ fwrite(meadow[CAND == TRUE, .(COMP, CHROM, BIN_START, BIN_END = BIN_START + mead
 lim <- quantile(abs(meadow$RATIO[!meadow$INF]), 0.995, na.rm = TRUE)
 meadow[, RATIO.plot := pmax(pmin(RATIO, lim), -lim)]   # infinite ratios plot at the ends
 
-leg.title <- c(HO  = "log<sub>2</sub> H<sub>o</sub> ratio (treatment / control)",
+leg.title <- c(HO  = "log<sub>2</sub> *H*<sub>o</sub> ratio (treatment / control)",
                PI  = "log<sub>2</sub> &pi; ratio (treatment / control)",
-               FIS = "&Delta;F<sub>IS</sub> (treatment - control)")[[meadow.color]]
+               FIS = "&Delta;*F*<sub>IS</sub> (treatment - control)")[[meadow.color]]
 
 # so redraw.fig2(quick = TRUE) works before the Settings chunk has been rerun
 if (!exists("meadow.lab.chr")) meadow.lab.chr <- 9
@@ -1958,7 +1958,7 @@ meadow.plot <- ggplot(meadow, aes(MID, FST, colour = RATIO.plot)) +
                                                 legend.key.height = unit(3, "mm"),
                                                 legend.title.position = "left"))) +
   labs(x = "Chromosome",
-       y = sprintf("Weighted F<sub>ST</sub> (%g kb)", meadow.win / 1000)) +
+       y = sprintf("Weighted *F*<sub>ST</sub> (%g kb)", meadow.win / 1000)) +
   theme(legend.position = "bottom", legend.direction = "horizontal",
         legend.margin = margin(0, 0, 0, 0), legend.box.spacing = unit(2, "mm"),
         panel.spacing.x = unit(0.5, "mm"), panel.spacing.y = unit(3, "mm"),
@@ -2014,7 +2014,10 @@ if (fig2.layout == "merged" && file.exists(a.cache)) {
     scale_x_continuous(breaks = NULL, expand = c(0.01, 0)) +
     scale_y_continuous(expand = c(0, 0), limits = c(pa$ymin, pa$ymax)) +
     labs(x = NULL, y = "-log<sub>10</sub>(*p*)") +
+    # strip.placement as in the meadow plot: patchwork gives inside and outside placement
+    # separate columns, and with the default here panel A's y-axis sat left of panel B's
     theme(panel.spacing.x = unit(0.5, "mm"), strip.text = element_blank(),
+          strip.placement = "outside",
           strip.background = element_blank(), axis.title.y = ggtext::element_markdown(),
           panel.background = element_rect(fill = NA, colour = "grey85", linewidth = 0.3))
 
