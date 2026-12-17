@@ -1919,11 +1919,13 @@ if (fig2.layout == "merged" && exists("man.plot")) {
   # meadow plots use, so a locus sits at the same place in A and B. (fig2.man, in the
   # focal-region figure, spaces SNPs by rank, so its chromosomes have other widths.)
   lv    <- levels(meadow$CHR)
-  man.a <- man.plot[, .(CHR = factor(CHR, levels = lv), POS, LOGP, Q, odd = factor(CHR %% 2))]
+  # positions in Mb, as MID is in the meadow table
+  man.a <- man.plot[, .(CHR = factor(CHR, levels = lv), POS = POS / 1e6, LOGP, Q,
+                        odd = factor(CHR %% 2))]
   # the same x-range per chromosome in A and B, so the facets get the same widths
   x.rng <- rbind(man.a[, .(X = range(POS)), by = CHR], meadow[, .(X = range(MID)), by = CHR])
   x.rng <- x.rng[, .(X = range(X)), by = CHR]
-  foc   <- data.table(CHR = factor(chr.map[focal$CHROM], levels = lv), POS = focal$POS,
+  foc   <- data.table(CHR = factor(chr.map[focal$CHROM], levels = lv), POS = focal$POS / 1e6,
                       region = focal$region)
 
   fig2.a <- ggplot(man.a, aes(POS, LOGP)) +
