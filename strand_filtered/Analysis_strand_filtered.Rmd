@@ -1163,7 +1163,11 @@ preview <- FALSE
 # no density artefact — the cloud above the cutoff is drawn in full, the y-axis simply
 # starts at -log10(man.pmax). Benchmarked on 8.4M points: p<=0.2 is 6x faster, p<=0.1 is
 # 12x, p<=0.05 is 25x. Set man.pmax <- 1 to draw every SNP.
-man.pmax <- 0.1
+man.pmax <- 0.01
+
+# Manhattan colours: two greys alternating by chromosome, one accent for the q < 0.1 SNPs
+man.cols <- c("grey70", "grey45")
+man.hit  <- "#6A3D9A"
 
 chr.map <- c(NC_035780.1 = 1, NC_035781.1 = 2, NC_035782.1 = 3, NC_035783.1 = 4,
              NC_035784.1 = 5, NC_035785.1 = 6, NC_035786.1 = 7, NC_035787.1 = 8,
@@ -1515,11 +1519,15 @@ if (!"BPcum" %in% names(focal))
 
 # alternate label heights so markers close together on the axis do not overwrite each other
 gap <- diff(range(lfmm.man$BPcum)) * 0.03
-focal$tier <- 0
-if (nrow(focal) > 1)
-  for (i in 2:nrow(focal))
-    if (focal$BPcum[i] - focal$BPcum[i - 1] < gap)
-      focal$tier[i] <- 1 - focal$tier[i - 1]
+# worked out on plain vectors inside local(): the loop variable stays out of the global
+# environment and nothing is assigned into the table row by row
+focal$tier <- local({
+  bp <- focal$BPcum
+  tr <- numeric(length(bp))
+  for (k in seq_along(bp)[-1])
+    if (bp[k] - bp[k - 1] < gap) tr[k] <- 1 - tr[k - 1]
+  tr
+})
 
 man.plot <- lfmm.man[P <= man.pmax]
 cat(sprintf("panel A: drawing %d of %d SNPs (%.1f%%, p <= %g); y-axis truncated at %.2f\n",
@@ -1532,7 +1540,7 @@ lfmm.ymax <- max(lfmm.man$LOGP, na.rm = TRUE) * 1.28
 
 fig2.man <- ggplot(man.plot, aes(x = BPcum, y = LOGP)) +
   geom_point(aes(color = as.factor(CHR)), alpha = 0.25, size = 0.4, shape = 16) +
-  geom_point(data = lfmm.man[Q < 0.1], aes(color = as.factor(CHR)),
+  geom_point(data = lfmm.man[Q < 0.1], colour = man.hit,
              shape = 17, alpha = 1, size = 1.6) +
   {if (!is.na(fdr.line)) geom_hline(yintercept = fdr.line, linetype = "dashed",
                                     linewidth = 0.3, colour = "grey40")} +
@@ -1541,7 +1549,7 @@ fig2.man <- ggplot(man.plot, aes(x = BPcum, y = LOGP)) +
                inherit.aes = FALSE, linewidth = 0.4) +
   geom_text(data = focal, aes(x = BPcum, y = lfmm.ymax * (0.925 + tier * 0.055), label = region),
             inherit.aes = FALSE, size = 3, fontface = "bold") +
-  scale_color_manual(values = rep(c("#7d5577", "#52374e"), 5)) +
+  scale_color_manual(values = rep(man.cols, 5)) +
   scale_x_continuous(label = lfmm.axis$CHR, breaks = lfmm.axis$center,
                      expand = c(0.005, 0)) +
   scale_y_continuous(expand = c(0, 0), limits = c(lfmm.ymin, lfmm.ymax)) +
@@ -1784,6 +1792,8 @@ meadow.ref        <- "CONCON"  # denominator of every comparison
 meadow.q          <- 0.01      # tail used for both the FST and the ratio cut-offs
 meadow.min.snps   <- 10        # drop windows with fewer variant sites before any cut-off
 meadow.mark.tests <- TRUE      # ring windows that contain an LFMM2 / OutFLANK outlier
+meadow.bg         <- "grey"    # windows that are not candidates: "grey" = one neutral grey, so only
+                               # candidates carry colour | "ratio" = coloured by the ratio (tutorial)
 meadow.win        <- 5000      # bp; must match W in the 5 kb bash chunk (10000 = original grid, see Archive.Rmd)
 meadow.tag        <- if (meadow.win == 10000) "" else paste0(".", meadow.win / 1000, "kb")
 ```
@@ -1876,7 +1886,8 @@ leg.title <- c(HO  = "log<sub>2</sub> H<sub>o</sub> ratio (treatment / control)"
                FIS = "&Delta;F<sub>IS</sub> (treatment - control)")[[meadow.color]]
 
 meadow.plot <- ggplot(meadow, aes(MID, FST, colour = RATIO.plot)) +
-  geom_point(data = meadow[CAND == FALSE], size = 0.35, alpha = 0.35) +
+  { if (meadow.bg == "ratio") geom_point(data = meadow[CAND == FALSE], size = 0.35, alpha = 0.35)
+    else geom_point(data = meadow[CAND == FALSE], size = 0.35, alpha = 0.5, colour = "grey72") } +
   geom_point(data = meadow[CAND == TRUE & INF == FALSE], size = 1.6) +
   geom_point(data = meadow[CAND == TRUE & INF == TRUE], shape = 8, size = 1.6) +
   { if (meadow.mark.tests)
@@ -1903,19 +1914,48 @@ meadow.plot <- ggplot(meadow, aes(MID, FST, colour = RATIO.plot)) +
         legend.title = ggtext::element_markdown(size = 9, vjust = 0.8),
         panel.background = element_rect(fill = NA, colour = "grey85", linewidth = 0.3))
 
-if (fig2.layout == "merged" && exists("fig2.man")) {
-  # A the LFMM2 Manhattan, B the meadow plots. Both x-axes run chr 1 to 10 in proportion to
-  # length, so a locus sits at nearly the same place in A and B (off by the facet gaps).
-  fig2.merged <- fig2.man / meadow.plot + plot_layout(heights = c(1, 2.6)) +
-    plot_annotation(tag_levels = "A") &
+if (fig2.layout == "merged" && exists("man.plot")) {
+  # Panel A is redrawn here with one facet per chromosome and base pairs on x, the grid the
+  # meadow plots use, so a locus sits at the same place in A and B. (fig2.man, in the
+  # focal-region figure, spaces SNPs by rank, so its chromosomes have other widths.)
+  lv    <- levels(meadow$CHR)
+  man.a <- man.plot[, .(CHR = factor(CHR, levels = lv), POS, LOGP, Q, odd = factor(CHR %% 2))]
+  # the same x-range per chromosome in A and B, so the facets get the same widths
+  x.rng <- rbind(man.a[, .(X = range(POS)), by = CHR], meadow[, .(X = range(MID)), by = CHR])
+  x.rng <- x.rng[, .(X = range(X)), by = CHR]
+  foc   <- data.table(CHR = factor(chr.map[focal$CHROM], levels = lv), POS = focal$POS,
+                      region = focal$region)
+
+  fig2.a <- ggplot(man.a, aes(POS, LOGP)) +
+    geom_blank(data = x.rng, aes(x = X), inherit.aes = FALSE) +
+    geom_point(aes(colour = odd), size = 0.35, alpha = 0.4, shape = 16) +
+    geom_point(data = man.a[Q < 0.1], shape = 17, size = 1.8, colour = man.hit) +
+    {if (!is.na(fdr.line)) geom_hline(yintercept = fdr.line, linetype = "dashed",
+                                      linewidth = 0.3, colour = "grey40")} +
+    geom_segment(data = foc, aes(x = POS, xend = POS, y = lfmm.ymax * 0.80, yend = lfmm.ymax * 0.88),
+                 inherit.aes = FALSE, linewidth = 0.4) +
+    geom_text(data = foc, aes(x = POS, y = lfmm.ymax * 0.94, label = region),
+              inherit.aes = FALSE, size = 3, fontface = "bold") +
+    scale_colour_manual(values = c("0" = man.cols[1], "1" = man.cols[2]), guide = "none") +
+    facet_grid(. ~ CHR, scales = "free_x", space = "free_x", drop = FALSE) +
+    scale_x_continuous(breaks = NULL, expand = c(0.01, 0)) +
+    scale_y_continuous(expand = c(0, 0), limits = c(lfmm.ymin, lfmm.ymax)) +
+    labs(x = NULL, y = "-log<sub>10</sub>(*p*)") +
+    theme(panel.spacing.x = unit(0.5, "mm"), strip.text = element_blank(),
+          strip.background = element_blank(), axis.title.y = ggtext::element_markdown(),
+          panel.background = element_rect(fill = NA, colour = "grey85", linewidth = 0.3))
+
+  fig2.merged <- fig2.a /
+    (meadow.plot + geom_blank(data = x.rng, aes(x = X), inherit.aes = FALSE)) +
+    plot_layout(heights = c(1, 3)) + plot_annotation(tag_levels = "A") &
     theme(plot.tag = element_text(face = "bold", size = 12))
   open.png("figures/Figure2.png", width = 10, height = 8.5, res = 300)
   print(fig2.merged)
   invisible(dev.off())
-  free.mem("fig2.merged", "fig2.man", "man.plot")
+  free.mem("fig2.merged", "fig2.a", "man.a", "fig2.man", "man.plot")
 } else {
   if (fig2.layout == "merged")
-    cat("fig2.man is not in memory: run the Figure 2 section first. Writing the meadow plots alone.\n")
+    cat("man.plot is not in memory: run the Figure 2 section first. Writing the meadow plots alone.\n")
   open.png("figures/Figure3.png", width = 10, height = 6, res = 300)
   print(meadow.plot)
   invisible(dev.off())
